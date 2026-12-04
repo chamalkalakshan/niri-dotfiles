@@ -1,0 +1,89 @@
+#!/usr/bin/env python3
+"""Tap the Super key alone -> open Noctalia's application launcher (niri only).
+
+niri cannot bind a key that is only tapped: a "Super_L" bind would fire every
+time Super is pressed for another shortcut.  So this small service watches the
+keyboards and mice itself (it only listens, it never blocks or changes a key,
+and it stores nothing): Super pressed and released within TAP_MS, with no
+other key, mouse button or wheel in between = a tap.
+
+Runs as root (reading /dev/input needs that) from super-tap-launcher.service
+and does nothing unless niri is running and the screen is unlocked, so Plasma
+and Hyprland are not affected.  Set up 2026-12-03 at the user's request.
+Remove: systemctl disable --now super-tap-launcher; delete this file and
+/etc/systemd/system/super-tap-launcher.service."""
+import glob, os, pwd, select, signal, subprocess, time
+import evdev
+from evdev import ecodes as e
+
+signal.signal(signal.SIGCHLD, signal.SIG_IGN)     # finished launcher commands leave nothing behind
+USER = "{{USER}}"
+TAP_MS = 350
+SUPER = {e.KEY_LEFTMETA, e.KEY_RIGHTMETA}
+pw = pwd.getpwnam(USER)
+RUNTIME = f"/run/user/{pw.pw_uid}"
+LOCK_STATE = f"{pw.pw_dir}/.local/state/desk-widgets/lock-state"
+
+def launch():
+    if not glob.glob(f"{RUNTIME}/niri.*.sock"):      # niri is not the running session
+        return
+    try:
+        if open(LOCK_STATE).read().strip() == "locked":
+            return
+    except OSError:
+        pass
+    socks = glob.glob(f"{RUNTIME}/noctalia-wayland-*.sock")
+    if not socks:
+        return
+    display = os.path.basename(socks[0])[len("noctalia-"):-len(".sock")]
+    env = {"HOME": pw.pw_dir, "XDG_RUNTIME_DIR": RUNTIME, "WAYLAND_DISPLAY": display, "PATH": "/usr/bin:/bin"}
+    # setpriv instead of runuser: 18 ms instead of 46 ms from tap to command (measured)
+    subprocess.Popen(["setpriv", f"--reuid={pw.pw_uid}", f"--regid={pw.pw_gid}", "--init-groups",
+                      "noctalia", "msg", "panel-toggle", "launcher"],
+                     env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+devices = {}                      # fd -> device
+def rescan():
+    known = {d.path for d in devices.values()}
+    for path in evdev.list_devices():
+        if path in known:
+            continue
+        try:
+            d = evdev.InputDevice(path)
+            if e.EV_KEY in d.capabilities():
+                devices[d.fd] = d
+            else:
+                d.close()
+        except OSError:
+            pass
+
+down_at = None                    # when Super went down, None = not a candidate
+rescan()
+last_scan = time.monotonic()
+while True:
+    ready, _, _ = select.select(list(devices), [], [], 5)
+    if time.monotonic() - last_scan > 5:
+        rescan()
+        last_scan = time.monotonic()
+    for fd in ready:
+        dev = devices.get(fd)
+        if dev is None:
+            continue
+        try:
+            events = list(dev.read())
+        except OSError:           # unplugged
+            devices.pop(fd, None)
+            continue
+        for ev in events:
+            if ev.type == e.EV_REL and ev.code in (e.REL_WHEEL, e.REL_HWHEEL):
+                down_at = None    # Super + scroll
+            elif ev.type == e.EV_KEY:
+                if ev.code in SUPER:
+                    if ev.value == 1:
+                        down_at = time.monotonic()
+                    elif ev.value == 0:
+                        if down_at is not None and (time.monotonic() - down_at) * 1000 <= TAP_MS:
+                            launch()
+                        down_at = None
+                elif ev.value == 1:
+                    down_at = None    # another key or a mouse button: a shortcut, not a tap

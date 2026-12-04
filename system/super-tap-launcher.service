@@ -1,0 +1,11 @@
+[Unit]
+Description=Tap Super alone to open the Noctalia launcher (niri session only)
+
+[Service]
+ExecStart=/usr/local/bin/super-tap-launcher
+Restart=on-failure
+RestartSec=3
+Nice=5
+
+[Install]
+WantedBy=multi-user.target

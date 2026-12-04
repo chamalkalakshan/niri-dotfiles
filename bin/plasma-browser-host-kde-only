@@ -1,0 +1,11 @@
+#!/bin/sh
+# Firefox starts this instead of /usr/bin/plasma-browser-integration-host
+# (see ~/.mozilla/native-messaging-hosts/org.kde.plasma.browser_integration.json).
+# In Plasma it runs the real helper. In other sessions (niri, Hyprland) it does
+# nothing: there the helper only adds a second media player for the same tab,
+# one that cannot skip tracks, and KDE Connect on the phone and Noctalia's
+# control centre picked that one (2026-12-03).
+case "$XDG_CURRENT_DESKTOP" in
+    *KDE*) exec /usr/bin/plasma-browser-integration-host "$@" ;;
+esac
+exec cat >/dev/null      # keep the connection open and stay silent

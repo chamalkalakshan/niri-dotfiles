@@ -1,0 +1,7 @@
+{
+  "name": "org.kde.plasma.browser_integration",
+  "description": "Native connector for KDE Plasma (only started in Plasma sessions)",
+  "path": "{{HOME}}/.local/bin/plasma-browser-host-kde-only",
+  "type": "stdio",
+  "allowed_extensions": ["plasma-browser-integration@kde.org"]
+}
