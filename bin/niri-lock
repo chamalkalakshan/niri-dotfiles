@@ -1,0 +1,6 @@
+#!/bin/sh
+# Lock the screen (niri lock keys). Waits for noctalia-lock-greeting if it is
+# in the middle of changing the lock-screen greeting: changing lock widgets
+# while the lock screen is coming up crashes Noctalia (2026-12-02).
+exec flock "${XDG_RUNTIME_DIR:-/tmp}/noctalia-lock-greeting.lock" \
+    sh -c 'noctalia msg session lock; sleep 0.3'

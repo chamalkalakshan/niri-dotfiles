@@ -1,0 +1,353 @@
+#!/usr/bin/env python3
+"""niri: a window that is alone on its workspace floats in the middle at a
+smaller size; it tiles again when another window joins.
+(niri twin of ~/.local/bin/lone-window-float.)
+
+How:
+- While the focused workspace is empty, a window rule is switched on (written
+  to ~/.config/niri/lone-window.kdl, which config.kdl includes) so the next
+  window *opens* floating, centred, at the small size -- no visible jump.
+  As soon as the workspace has a window the rule is switched off again.
+- When a second window appears, the floated one goes back to tiling.
+- A window that is left alone later (the others closed) is floated and centred
+  after the fact.
+- Left alone: games (steam_app_*, gamescope, steam), dialogs and other windows
+  that float by themselves, and any window you tile or float yourself
+  afterwards (it is then never touched again).
+
+Started by ~/.config/niri/config.kdl (spawn-sh-at-startup); exits with niri.
+Off: remove that line, `pkill -f '^python3 '"$HOME"'/.local/bin/niri-lone'`
+(the rule file is emptied on exit; if it ever is not, empty it by hand).
+"""
+import atexit
+import json
+import os
+import re
+import signal
+import subprocess
+import sys
+import threading
+import time
+
+TERMINALS = ["foot", "footclient", "kitty", "alacritty", "org.kde.konsole",
+             "com.mitchellh.ghostty", "org.wezfurlong.wezterm"]
+TERMINAL_SIZE = (1400, 900)     # px, capped to 60% x 70% of the monitor
+OTHER_SIZE = (2200, 1240)       # px, capped to 75% x 88% of the monitor
+TERMINAL_TILED = "33.333%"      # width when it goes back to tiling
+OTHER_TILED = "50%"
+SKIP_RE = r"^(steam_app_\d+|gamescope|steam)$"
+SKIP_APP = re.compile(SKIP_RE, re.I)
+GRACE = 0.6                     # s to wait for niri to report what we asked
+RULE_FILE = os.path.expanduser("~/.config/niri/lone-window.kdl")
+# Which windows we floated survives a restart of this helper (niri-keep restarts it
+# after a crash); otherwise a window we floated looks like one that floats by itself
+# and is left floating when a second window joins. Lives in the runtime dir, so it
+# is gone after logout, when the window ids are no longer valid anyway.
+STATE_FILE = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "niri-lone-window.json")
+HEADER = ("// Written by ~/.local/bin/niri-lone-window-float. Do not edit.\n"
+          "// Holds a rule only while the focused workspace is empty.\n")
+
+managed = set()     # window ids floated by us (or opened floating by our rule)
+optout = set()      # window ids the user changed by hand -> never touch again
+asked = {}          # window id -> time we last asked niri to change it
+tiled_width = {}    # window id -> width to give it back when it tiles again
+known = None        # window ids seen so far (None until the first look)
+armed_ws = None     # workspace the rule was switched on for, or None
+rule_text = None    # what RULE_FILE holds now
+lock = threading.Lock()
+last_saved = None   # what STATE_FILE holds now
+pending = threading.Event()
+
+
+def msg(*args):
+    return subprocess.run(["niri", "msg", *args],
+                          capture_output=True, text=True).stdout
+
+
+def action(*args):
+    msg("action", *args)
+
+
+def is_terminal(win):
+    return (win.get("app_id") or "").lower() in TERMINALS
+
+
+def is_fullscreen(win, output):
+    """niri's JSON has no fullscreen flag; a fullscreen window fills the monitor."""
+    logical = (output or {}).get("logical") or {}
+    ow, oh = logical.get("width"), logical.get("height")
+    size = (win.get("layout") or {}).get("window_size") or [0, 0]
+    return bool(ow and oh) and size[0] >= ow and size[1] >= oh
+
+
+def sizes(output):
+    """(terminal (w, h), other (w, h)) capped to the given output."""
+    logical = (output or {}).get("logical") or {}
+    ow, oh = logical.get("width"), logical.get("height")
+    tw, th = TERMINAL_SIZE
+    aw, ah = OTHER_SIZE
+    if ow and oh:
+        tw, th = min(tw, int(ow * 0.60)), min(th, int(oh * 0.70))
+        aw, ah = min(aw, int(ow * 0.75)), min(ah, int(oh * 0.88))
+    return (tw, th), (aw, ah)
+
+
+def set_rule(output):
+    """Switch the open-floating rule on (output given) or off (None)."""
+    global rule_text
+    text = HEADER
+    if output is not None:
+        (tw, th), (aw, ah) = sizes(output)
+        terms = "|".join(re.escape(t) for t in TERMINALS)
+        text += f'''window-rule {{
+    exclude app-id=r#"{SKIP_RE}"#
+    open-floating true
+    default-column-width {{ fixed {aw}; }}
+    default-window-height {{ fixed {ah}; }}
+}}
+window-rule {{
+    match app-id=r#"^({terms})$"#
+    default-column-width {{ fixed {tw}; }}
+    default-window-height {{ fixed {th}; }}
+}}
+'''
+    if text == rule_text:
+        return
+    tmp = RULE_FILE + ".tmp"
+    with open(tmp, "w") as f:
+        f.write(text)
+    os.replace(tmp, RULE_FILE)
+    rule_text = text
+    action("load-config-file")
+
+
+def float_now(w, output):
+    """Float + resize + centre a window that is already open (visible move)."""
+    wid, sid = w["id"], str(w["id"])
+    term, other = sizes(output)
+    width, height = term if is_terminal(w) else other
+    tiled_width[wid] = str(int(w["layout"]["window_size"][0]))
+    action("move-window-to-floating", "--id", sid)
+    action("set-window-width", "--id", sid, str(width))
+    action("set-window-height", "--id", sid, str(height))
+    # The app resizes a moment later (some, like Firefox, in steps); centring
+    # before that would place it for the old size. Watch the size for a while
+    # and centre again every time it changes.
+    centred_for, calm = None, 0
+    deadline = time.monotonic() + 2.0
+    while time.monotonic() < deadline:
+        time.sleep(0.06)
+        try:
+            cur = next(x for x in json.loads(msg("-j", "windows")) if x["id"] == wid)
+        except (StopIteration, json.JSONDecodeError, KeyError):
+            return
+        if not cur["is_floating"]:
+            return
+        size = cur["layout"]["window_size"]
+        if size != centred_for and size != w["layout"]["window_size"]:
+            action("center-window", "--id", sid)
+            centred_for = size
+            calm = 0
+        elif centred_for is not None:
+            calm += 1
+            if calm >= 6:       # unchanged for ~0.4 s: done
+                return
+    if centred_for is None:
+        action("center-window", "--id", sid)
+
+
+def save_state():
+    try:
+        tmp = STATE_FILE + ".tmp"
+        with open(tmp, "w") as f:
+            json.dump({"managed": sorted(managed), "optout": sorted(optout),
+                       "tiled_width": {str(k): v for k, v in tiled_width.items()}}, f)
+        os.replace(tmp, STATE_FILE)
+    except OSError:
+        pass
+
+
+def load_state():
+    """True if a saved state was found."""
+    try:
+        with open(STATE_FILE) as f:
+            st = json.load(f)
+        managed.update(int(i) for i in st.get("managed", []))
+        optout.update(int(i) for i in st.get("optout", []))
+        tiled_width.update({int(k): v for k, v in st.get("tiled_width", {}).items()})
+        return True
+    except (OSError, ValueError, TypeError, AttributeError):
+        return False
+
+
+adopt = False   # no saved state at start: take over lone floating windows of our size
+
+
+def adopt_ours(windows, workspaces, outputs):
+    """A window floating alone on its workspace at exactly the size we give lone
+    windows was floated by an earlier run of this helper: manage it again."""
+    count = {}
+    for w in windows:
+        if w.get("workspace_id") is not None:
+            count[w["workspace_id"]] = count.get(w["workspace_id"], 0) + 1
+    for w in windows:
+        if not w["is_floating"] or count.get(w.get("workspace_id")) != 1:
+            continue
+        if SKIP_APP.match(w.get("app_id") or ""):
+            continue
+        out = outputs.get(workspaces.get(w["workspace_id"], {}).get("output"))
+        term, other = sizes(out)
+        want = term if is_terminal(w) else other
+        size = (w.get("layout") or {}).get("window_size") or [0, 0]
+        if abs(size[0] - want[0]) <= 2 and abs(size[1] - want[1]) <= 2:
+            managed.add(w["id"])
+            tiled_width[w["id"]] = TERMINAL_TILED if is_terminal(w) else OTHER_TILED
+
+
+def look_again(delay):
+    t = threading.Timer(delay, pending.set)
+    t.daemon = True
+    t.start()
+
+
+def evaluate():
+    global known, armed_ws
+    with lock:
+        try:
+            windows = json.loads(msg("-j", "windows"))
+            workspaces = {w["id"]: w for w in json.loads(msg("-j", "workspaces"))}
+            outputs = json.loads(msg("-j", "outputs"))
+        except (json.JSONDecodeError, KeyError, TypeError):
+            return
+        global adopt
+        if adopt:
+            adopt = False
+            adopt_ours(windows, workspaces, outputs)
+        alive = {w["id"] for w in windows}
+        managed.intersection_update(alive)
+        optout.intersection_update(alive)
+        now = time.monotonic()
+
+        # Windows that opened floating through our rule are ours.
+        if known is not None:
+            for w in windows:
+                if (w["id"] not in known and w["is_floating"]
+                        and armed_ws is not None
+                        and w.get("workspace_id") == armed_ws
+                        and not SKIP_APP.match(w.get("app_id") or "")):
+                    managed.add(w["id"])
+                    tiled_width[w["id"]] = (TERMINAL_TILED if is_terminal(w)
+                                            else OTHER_TILED)
+        known = alive
+
+        by_ws = {}
+        for w in windows:
+            if w.get("workspace_id") is None:
+                continue
+            # Windows floating on their own account (dialogs etc.) don't count.
+            if w["is_floating"] and w["id"] not in managed:
+                continue
+            by_ws.setdefault(w["workspace_id"], []).append(w)
+
+        def output_of(ws_id):
+            return outputs.get(workspaces.get(ws_id, {}).get("output"))
+
+        todo = []
+        for ws_id, wins in by_ws.items():
+            if len(wins) == 1:
+                w = wins[0]
+                wid = w["id"]
+                if wid in managed:
+                    if not w["is_floating"]:
+                        if is_fullscreen(w, output_of(ws_id)):
+                            # niri tiles a window while it is fullscreen and
+                            # floats it again afterwards: not a hand change.
+                            pass
+                        elif now - asked.get(wid, 0) > GRACE:
+                            # The user tiled it by hand: hands off from now on.
+                            managed.discard(wid)
+                            optout.add(wid)
+                        else:
+                            look_again(GRACE)
+                    continue
+                if wid in optout or SKIP_APP.match(w.get("app_id") or ""):
+                    continue
+                if now - asked.get(wid, 0) < GRACE:
+                    # We just tiled it; niri may not have caught up. Come back.
+                    look_again(GRACE - (now - asked[wid]) + 0.05)
+                    continue
+                asked[wid] = now
+                managed.add(wid)
+                todo.append((w, output_of(ws_id)))
+            else:
+                for w in wins:
+                    wid = w["id"]
+                    if wid in managed:
+                        managed.discard(wid)
+                        if w["is_floating"]:
+                            asked[wid] = now
+                            action("move-window-to-tiling", "--id", str(wid))
+                            if tiled_width.get(wid):
+                                action("set-window-width", "--id", str(wid),
+                                       tiled_width.pop(wid))
+
+        # Arm the rule while the focused workspace has no window of its own.
+        focused = next((i for i, ws in workspaces.items() if ws.get("is_focused")), None)
+        if focused is not None and not by_ws.get(focused):
+            armed_ws = focused
+            set_rule(output_of(focused) or {})
+        else:
+            armed_ws = None
+            set_rule(None)
+
+        snap = (frozenset(managed), frozenset(optout), tuple(sorted(tiled_width.items())))
+        global last_saved
+        if snap != last_saved:
+            last_saved = snap
+            save_state()
+
+        for w, out in todo:
+            float_now(w, out)
+
+
+def worker():
+    while True:
+        pending.wait()
+        time.sleep(0.03)        # let a burst of events settle
+        pending.clear()
+        try:
+            evaluate()
+        except Exception as e:  # keep running whatever happens
+            print(f"niri-lone-window-float: {e}", file=sys.stderr)
+
+
+def disarm(*_):
+    try:
+        with open(RULE_FILE, "w") as f:
+            f.write(HEADER)
+        subprocess.run(["niri", "msg", "action", "load-config-file"],
+                       capture_output=True, timeout=3)
+    except Exception:
+        pass
+
+
+def main():
+    atexit.register(disarm)
+    for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        signal.signal(sig, lambda *_: sys.exit(0))
+    global adopt
+    adopt = not load_state()
+    threading.Thread(target=worker, daemon=True).start()
+    pending.set()
+    stream = subprocess.Popen(["niri", "msg", "-j", "event-stream"],
+                              stdout=subprocess.PIPE, text=True)
+    for line in stream.stdout:
+        if line.startswith(('{"Window', '{"Workspace')):
+            # Window focus changes can't change who is alone.
+            if line.startswith(('{"WindowFocus', '{"WindowLayouts', '{"WindowUrgency')):
+                continue
+            pending.set()
+
+
+if __name__ == "__main__":
+    main()

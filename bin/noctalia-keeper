@@ -1,0 +1,35 @@
+#!/bin/sh
+# Runs Noctalia for the niri session and brings it back if it dies.
+# If it dies while the screen is locked, niri stays locked on a plain colour
+# screen with nothing to type a password into; the new Noctalia is then told
+# to lock, which takes over the dead lock and shows the lock screen again.
+# Restart Noctalia by hand:  pkill -x noctalia   (this script starts it again)
+# Stop it for good:          pkill -f '^/bin/sh .*/noctalia-keeper' ; pkill -x noctalia
+STATE="$HOME/.local/state/desk-widgets/lock-state"
+relock=0
+quick=0
+while :; do
+    began=$(date +%s)
+    noctalia &
+    pid=$!
+    if [ "$relock" = 1 ]; then
+        i=0
+        while [ $i -lt 40 ] && kill -0 "$pid" 2>/dev/null; do
+            if noctalia msg config-get shell.mpris.blacklist >/dev/null 2>&1; then
+                noctalia msg session lock >/dev/null 2>&1
+                break
+            fi
+            sleep 0.25
+            i=$((i + 1))
+        done
+    fi
+    wait "$pid"
+    # Session over (logout)? Then stop.
+    niri msg version >/dev/null 2>&1 || exit 0
+    # Give up if it keeps dying straight away (5 times, each within 20 s).
+    if [ $(( $(date +%s) - began )) -lt 20 ]; then quick=$((quick + 1)); else quick=0; fi
+    [ "$quick" -ge 5 ] && exit 1
+    relock=0
+    [ "$(cat "$STATE" 2>/dev/null)" = locked ] && relock=1
+    sleep 0.5
+done

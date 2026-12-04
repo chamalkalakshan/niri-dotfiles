@@ -1,0 +1,80 @@
+#!/usr/bin/env python3
+"""Feed the focused window's title to the Noctalia bar pill
+chamalka/gpu-watts:title (see ~/.config/noctalia-plugins/gpu-watts/title.luau).
+
+Listens to `niri msg -j event-stream`; on every focus / title / workspace
+change it sends `noctalia msg plugin chamalka/gpu-watts:title all set
+"<icon>|<text>"` (only when the text changed), and repeats it every 20 s so a
+restarted Noctalia catches up. Empty workspace -> "Workspace N".
+
+Started by ~/.config/niri/config.kdl (spawn-sh-at-startup); exits with niri.
+"""
+import json
+import subprocess
+import threading
+import time
+
+TARGET = "chamalka/gpu-watts:title"
+REPEAT = 20
+last = None
+lock = threading.Lock()
+pending = threading.Event()
+
+
+def niri(*args):
+    try:
+        out = subprocess.run(["niri", "msg", "-j", *args],
+                             capture_output=True, text=True, timeout=3).stdout
+        return json.loads(out)
+    except Exception:
+        return None
+
+
+def current():
+    win = niri("focused-window")
+    if win:
+        title = (win.get("title") or "").strip() or win.get("app_id") or "Window"
+        icon = "terminal-2" if (win.get("app_id") or "") in (
+            "foot", "footclient", "kitty", "alacritty", "org.kde.konsole") else "app-window"
+        return f"{icon}|{title}"
+    ws = next((w for w in niri("workspaces") or [] if w.get("is_focused")), None)
+    name = (ws or {}).get("name") or f"Workspace {(ws or {}).get('idx', '')}".strip()
+    return f"layout-grid|{name}"
+
+
+def send(force=False):
+    global last
+    with lock:
+        payload = current()
+        if payload == last and not force:
+            return
+        last = payload
+        subprocess.run(["noctalia", "msg", "plugin", TARGET, "all", "set", payload],
+                       capture_output=True, timeout=3)
+
+
+def worker():
+    while True:
+        fired = pending.wait(REPEAT)
+        pending.clear()
+        if fired:
+            time.sleep(0.05)        # let a burst of events settle
+            pending.clear()
+        try:
+            send(force=not fired)
+        except Exception:
+            pass
+
+
+def main():
+    threading.Thread(target=worker, daemon=True).start()
+    pending.set()
+    stream = subprocess.Popen(["niri", "msg", "-j", "event-stream"],
+                              stdout=subprocess.PIPE, text=True)
+    for line in stream.stdout:
+        if line.startswith(('{"Window', '{"Workspace')):
+            pending.set()
+
+
+if __name__ == "__main__":
+    main()

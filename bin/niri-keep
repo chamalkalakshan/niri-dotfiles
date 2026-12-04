@@ -1,0 +1,28 @@
+#!/bin/sh
+# niri-keep NAME COMMAND...
+# Runs COMMAND for the niri session and starts it again if it dies
+# (crash, killed, out of memory). Stops when niri is gone (logout).
+# If it keeps dying straight away (5 times, each within 20 s) it waits a
+# minute before trying again, so a broken config can't spin the CPU.
+# Every restart is logged:  journalctl --user -t niri-keep
+# Restart a helper by hand: kill its process (not this script) and it comes back.
+# Stop one for good:        pkill -f '^/bin/sh .*/niri-keep NAME ' ; then kill the helper.
+# Set up 2026-12-04 (desk-widgets, bar-clock, lone-window, bar-title).
+name=$1; shift
+quick=0
+while :; do
+    began=$(date +%s)
+    "$@" &
+    pid=$!
+    trap 'kill $pid 2>/dev/null; exit 0' TERM INT HUP
+    wait "$pid"; rc=$?
+    niri msg version >/dev/null 2>&1 || exit 0          # session over
+    if [ $(( $(date +%s) - began )) -lt 20 ]; then quick=$((quick + 1)); else quick=0; fi
+    logger -t niri-keep "$name exited (status $rc), starting it again"
+    if [ "$quick" -ge 5 ]; then
+        logger -t niri-keep "$name keeps dying; waiting 60 s"
+        sleep 60; quick=0
+    else
+        sleep 1
+    fi
+done
