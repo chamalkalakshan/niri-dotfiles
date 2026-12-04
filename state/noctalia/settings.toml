@@ -1,0 +1,766 @@
+config_version = 20
+
+[bar.default]
+background_opacity = 0.0
+capsule = true
+capsule_fill = "surface"
+capsule_group = [
+    { id = "apps", members = [ "launcher", "wallpaper" ] },
+    { id = "now", members = [ "weather", "date" ], widget_spacing = 14 },
+    { id = "status", members = [ "notifications", "clipboard", "network", "bluetooth", "volume", "brightness", "battery" ], widget_spacing = 10 },
+    { id = "power", members = [ "control-center", "session" ] }
+]
+capsule_opacity = 0.62
+capsule_padding = 12.0
+capsule_thickness = 0.86
+center = [ "chamalka/gpu-watts:bartime" ]
+concave_edge_corners = false
+end = [ "chamalka/gpu-watts:stats", "media", "tray", "group:status", "group:power" ]
+margin_edge = 6
+margin_ends = 600
+padding = 0
+shadow = false
+start = [ "group:apps", "workspaces", "taskbar", "chamalka/gpu-watts:title", "group:now" ]
+thickness = 40
+widget_spacing = 8
+
+[desktop_widgets]
+enabled = false
+schema_version = 2
+widget_order = [
+    "clock@{{MONITOR}}",
+    "date@{{MONITOR}}",
+    "weather@{{MONITOR}}",
+    "calendar@{{MONITOR}}",
+    "cpu@{{MONITOR}}",
+    "gpu@{{MONITOR}}",
+    "ram@{{MONITOR}}",
+    "net@{{MONITOR}}",
+    "media@{{MONITOR}}",
+    "visualizer@{{MONITOR}}"
+]
+
+    [desktop_widgets.grid]
+    cell_size = 16
+    major_interval = 4
+    visible = true
+
+    [desktop_widgets.widget."calendar@{{MONITOR}}"]
+    box_height = 420.0
+    box_width = 560.0
+    cx = 320.0
+    cy = 826.0
+    enabled = false
+    output = "{{MONITOR}}"
+    placement_height = 1440.0
+    placement_width = 3440.0
+    rotation = 0.0
+    type = "calendar"
+
+        [desktop_widgets.widget."calendar@{{MONITOR}}".settings]
+        background = true
+        background_color = "surface"
+        background_opacity = 0.45
+        background_padding = 16.0
+        background_radius = 24.0
+        show_events = false
+        show_week_numbers = false
+
+    [desktop_widgets.widget."clock@{{MONITOR}}"]
+    box_height = 220.0
+    box_width = 560.0
+    cx = 320.0
+    cy = 166.0
+    enabled = false
+    output = "{{MONITOR}}"
+    placement_height = 1440.0
+    placement_width = 3440.0
+    rotation = 0.0
+    type = "clock"
+
+        [desktop_widgets.widget."clock@{{MONITOR}}".settings]
+        background = false
+        center_text = true
+        clock_style = "digital"
+        color = "primary"
+        font_family = "Rubik"
+        format = "%H:%M"
+        shadow = true
+
+    [desktop_widgets.widget."cpu@{{MONITOR}}"]
+    box_height = 130.0
+    box_width = 272.0
+    cx = 2976.0
+    cy = 121.0
+    enabled = false
+    output = "{{MONITOR}}"
+    placement_height = 1440.0
+    placement_width = 3440.0
+    rotation = 0.0
+    type = "sysmon"
+
+        [desktop_widgets.widget."cpu@{{MONITOR}}".settings]
+        background = true
+        background_color = "surface"
+        background_opacity = 0.45
+        background_padding = 16.0
+        background_radius = 24.0
+        color = "primary"
+        color2 = "tertiary"
+        display = "gauge"
+        show_label = true
+        stat = "cpu_usage"
+        stat2 = "cpu_temp"
+
+    [desktop_widgets.widget."date@{{MONITOR}}"]
+    box_height = 64.0
+    box_width = 560.0
+    cx = 320.0
+    cy = 300.0
+    enabled = false
+    output = "{{MONITOR}}"
+    placement_height = 1440.0
+    placement_width = 3440.0
+    rotation = 0.0
+    type = "clock"
+
+        [desktop_widgets.widget."date@{{MONITOR}}".settings]
+        background = false
+        center_text = true
+        clock_style = "digital"
+        color = "on_surface"
+        font_family = "Rubik"
+        format = "%A, %d %B"
+        shadow = true
+
+    [desktop_widgets.widget."gpu@{{MONITOR}}"]
+    box_height = 130.0
+    box_width = 272.0
+    cx = 3264.0
+    cy = 121.0
+    enabled = false
+    output = "{{MONITOR}}"
+    placement_height = 1440.0
+    placement_width = 3440.0
+    rotation = 0.0
+    type = "sysmon"
+
+        [desktop_widgets.widget."gpu@{{MONITOR}}".settings]
+        background = true
+        background_color = "surface"
+        background_opacity = 0.45
+        background_padding = 16.0
+        background_radius = 24.0
+        color = "primary"
+        color2 = "tertiary"
+        display = "gauge"
+        show_label = true
+        stat = "gpu_usage"
+        stat2 = "gpu_temp"
+
+    [desktop_widgets.widget."media@{{MONITOR}}"]
+    box_height = 210.0
+    box_width = 560.0
+    cx = 3120.0
+    cy = 453.0
+    enabled = false
+    output = "{{MONITOR}}"
+    placement_height = 1440.0
+    placement_width = 3440.0
+    rotation = 0.0
+    type = "media_player"
+
+        [desktop_widgets.widget."media@{{MONITOR}}".settings]
+        album_art_background = true
+        album_art_blur = 12
+        background = true
+        background_color = "surface"
+        background_opacity = 0.45
+        background_radius = 24.0
+        hide_when_no_media = true
+        shadow = true
+
+    [desktop_widgets.widget."net@{{MONITOR}}"]
+    box_height = 130.0
+    box_width = 272.0
+    cx = 3264.0
+    cy = 267.0
+    enabled = false
+    output = "{{MONITOR}}"
+    placement_height = 1440.0
+    placement_width = 3440.0
+    rotation = 0.0
+    type = "sysmon"
+
+        [desktop_widgets.widget."net@{{MONITOR}}".settings]
+        background = true
+        background_color = "surface"
+        background_opacity = 0.45
+        background_padding = 16.0
+        background_radius = 24.0
+        color = "primary"
+        color2 = "tertiary"
+        display = "graph"
+        show_label = true
+        stat = "net_rx"
+        stat2 = "net_tx"
+
+    [desktop_widgets.widget."ram@{{MONITOR}}"]
+    box_height = 130.0
+    box_width = 272.0
+    cx = 2976.0
+    cy = 267.0
+    enabled = false
+    output = "{{MONITOR}}"
+    placement_height = 1440.0
+    placement_width = 3440.0
+    rotation = 0.0
+    type = "sysmon"
+
+        [desktop_widgets.widget."ram@{{MONITOR}}".settings]
+        background = true
+        background_color = "surface"
+        background_opacity = 0.45
+        background_padding = 16.0
+        background_radius = 24.0
+        color = "primary"
+        color2 = "tertiary"
+        display = "gauge"
+        show_label = true
+        stat = "ram_pct"
+        stat2 = "gpu_vram"
+
+    [desktop_widgets.widget."visualizer@{{MONITOR}}"]
+    box_height = 470.0
+    box_width = 560.0
+    cx = 3120.0
+    cy = 810.0
+    enabled = false
+    output = "{{MONITOR}}"
+    placement_height = 1440.0
+    placement_width = 3440.0
+    rotation = 0.0
+    type = "fancy_audio_visualizer"
+
+        [desktop_widgets.widget."visualizer@{{MONITOR}}".settings]
+        background = false
+        bloom_intensity = 0.6
+        fade_when_idle = true
+        primary_color = "primary"
+        ring_opacity = 0.5
+        rotation_speed = 0.3
+        secondary_color = "tertiary"
+        visualization_mode = "bars_rings"
+
+    [desktop_widgets.widget."weather@{{MONITOR}}"]
+    box_height = 250.0
+    box_width = 560.0
+    cx = 320.0
+    cy = 475.0
+    enabled = false
+    output = "{{MONITOR}}"
+    placement_height = 1440.0
+    placement_width = 3440.0
+    rotation = 0.0
+    type = "weather"
+
+        [desktop_widgets.widget."weather@{{MONITOR}}".settings]
+        background = true
+        background_color = "surface"
+        background_opacity = 0.45
+        background_padding = 16.0
+        background_radius = 24.0
+        forecast_days = 5
+        shadow = false
+        show_forecast = true
+
+[hooks]
+colors_changed = [ "{{HOME}}/.local/bin/noctalia-qt-colors" ]
+session_locked = [ "echo locked > {{HOME}}/.local/state/desk-widgets/lock-state" ]
+session_unlocked = [
+    "echo unlocked > {{HOME}}/.local/state/desk-widgets/lock-state",
+    "{{HOME}}/.local/bin/noctalia-lock-greeting",
+    "sleep 4; {{HOME}}/.local/bin/noctalia-lock-weather --no-fetch"
+]
+
+[idle.behavior.lock]
+action = "lock"
+enabled = true
+timeout = 600
+
+[idle.behavior.lock-and-suspend]
+action = "lock_and_suspend"
+enabled = true
+timeout = 1800
+
+[idle.behavior.screen-off]
+action = "screen_off"
+enabled = true
+timeout = 900
+
+[location]
+latitude = {{LAT}}
+longitude = {{LON}}
+
+[lockscreen]
+blur_intensity = 0.65
+edge_smoothness = 0.45
+tint_color = "surface"
+tint_intensity = 0.35
+transition = [ "vortex", "honeycomb", "melt", "disc" ]
+transition_duration = 1300
+
+[lockscreen_widgets]
+enabled = true
+schema_version = 2
+widget_order = [
+    "lock-tiles@{{MONITOR}}",
+    "lock-clock@{{MONITOR}}",
+    "lock-minute@{{MONITOR}}",
+    "lock-weekday@{{MONITOR}}",
+    "lock-date@{{MONITOR}}",
+    "lock-year@{{MONITOR}}",
+    "lock-week@{{MONITOR}}",
+    "lock-ampm@{{MONITOR}}",
+    "lock-weather@{{MONITOR}}",
+    "lock-analog@{{MONITOR}}",
+    "lock-volume@{{MONITOR}}",
+    "lock-calendar@{{MONITOR}}",
+    "lock-cpu@{{MONITOR}}",
+    "lock-gpu@{{MONITOR}}",
+    "lock-ram@{{MONITOR}}",
+    "lock-net@{{MONITOR}}",
+    "lock-avatar@{{MONITOR}}",
+    "lock-greeting@{{MONITOR}}",
+    "lock-subline@{{MONITOR}}",
+    "lockscreen-login-box@{{MONITOR}}"
+]
+
+    [lockscreen_widgets.grid]
+    cell_size = 16
+    major_interval = 4
+    visible = true
+
+    [lockscreen_widgets.widget."lock-ampm@{{MONITOR}}"]
+    box_height = 44.0
+    box_width = 230.0
+    cx = 1445.0
+    cy = 522.0
+    output = "{{MONITOR}}"
+    placement_height = 1440.0
+    placement_width = 3440.0
+    rotation = 0.0
+    type = "clock"
+
+        [lockscreen_widgets.widget."lock-ampm@{{MONITOR}}".settings]
+        background = false
+        center_text = false
+        clock_style = "digital"
+        color = "on_surface"
+        font_family = "Rubik"
+        format = "%p"
+        shadow = true
+
+    [lockscreen_widgets.widget."lock-analog@{{MONITOR}}"]
+    box_height = 204.0
+    box_width = 204.0
+    cx = 2296.0
+    cy = 324.0
+    output = "{{MONITOR}}"
+    placement_height = 1440.0
+    placement_width = 3440.0
+    rotation = 0.0
+    type = "clock"
+
+        [lockscreen_widgets.widget."lock-analog@{{MONITOR}}".settings]
+        background = false
+        clock_style = "analog"
+        color = "primary"
+        show_seconds = true
+
+    [lockscreen_widgets.widget."lock-avatar@{{MONITOR}}"]
+    box_height = 170.0
+    box_width = 170.0
+    cx = 2296.0
+    cy = 746.0
+    output = "{{MONITOR}}"
+    placement_height = 1440.0
+    placement_width = 3440.0
+    rotation = 0.0
+    type = "sticker"
+
+        [lockscreen_widgets.widget."lock-avatar@{{MONITOR}}".settings]
+        background = false
+        image_path = "{{HOME}}/.local/state/desk-widgets/lock-avatar.png"
+        opacity = 1.0
+
+    [lockscreen_widgets.widget."lock-calendar@{{MONITOR}}"]
+    box_height = 304.0
+    box_width = 364.0
+    cx = 1220.0
+    cy = 796.0
+    output = "{{MONITOR}}"
+    placement_height = 1440.0
+    placement_width = 3440.0
+    rotation = 0.0
+    type = "calendar"
+
+        [lockscreen_widgets.widget."lock-calendar@{{MONITOR}}".settings]
+        background = false
+        show_events = false
+        show_week_numbers = false
+
+    [lockscreen_widgets.widget."lock-clock@{{MONITOR}}"]
+    box_height = 230.0
+    box_width = 250.0
+    cx = 1166.0
+    cy = 318.0
+    output = "{{MONITOR}}"
+    placement_height = 1440.0
+    placement_width = 3440.0
+    rotation = 0.0
+    type = "clock"
+
+        [lockscreen_widgets.widget."lock-clock@{{MONITOR}}".settings]
+        background = false
+        center_text = true
+        clock_style = "digital"
+        color = "on_surface"
+        font_family = "Rubik"
+        format = "%I"
+        shadow = true
+
+    [lockscreen_widgets.widget."lock-cpu@{{MONITOR}}"]
+    box_height = 84.0
+    box_width = 290.0
+    cx = 1612.0
+    cy = 720.0
+    output = "{{MONITOR}}"
+    placement_height = 1440.0
+    placement_width = 3440.0
+    rotation = 0.0
+    type = "chamalka/gpu-watts:cpu"
+
+        [lockscreen_widgets.widget."lock-cpu@{{MONITOR}}".settings]
+        background = false
+
+    [lockscreen_widgets.widget."lock-date@{{MONITOR}}"]
+    box_height = 46.0
+    box_width = 230.0
+    cx = 1445.0
+    cy = 356.0
+    output = "{{MONITOR}}"
+    placement_height = 1440.0
+    placement_width = 3440.0
+    rotation = 0.0
+    type = "clock"
+
+        [lockscreen_widgets.widget."lock-date@{{MONITOR}}".settings]
+        background = false
+        center_text = false
+        clock_style = "digital"
+        color = "on_surface"
+        font_family = "Rubik"
+        format = "%d %B"
+        shadow = true
+
+    [lockscreen_widgets.widget."lock-gpu@{{MONITOR}}"]
+    box_height = 84.0
+    box_width = 290.0
+    cx = 1980.0
+    cy = 720.0
+    output = "{{MONITOR}}"
+    placement_height = 1440.0
+    placement_width = 3440.0
+    rotation = 0.0
+    type = "chamalka/gpu-watts:watts"
+
+        [lockscreen_widgets.widget."lock-gpu@{{MONITOR}}".settings]
+        background = false
+
+    [lockscreen_widgets.widget."lock-greeting@{{MONITOR}}"]
+    box_height = 52.0
+    box_width = 1200.0
+    cx = 1720.0
+    cy = 1025.0
+    output = "{{MONITOR}}"
+    placement_height = 1440.0
+    placement_width = 3440.0
+    rotation = 0.0
+    type = "clock"
+
+        [lockscreen_widgets.widget."lock-greeting@{{MONITOR}}".settings]
+        background = false
+        center_text = true
+        clock_style = "digital"
+        color = "on_surface"
+        font_family = "Rubik"
+        format = "I was having a lovely nap, thanks."
+        shadow = true
+
+    [lockscreen_widgets.widget."lock-minute@{{MONITOR}}"]
+    box_height = 230.0
+    box_width = 250.0
+    cx = 1166.0
+    cy = 492.0
+    output = "{{MONITOR}}"
+    placement_height = 1440.0
+    placement_width = 3440.0
+    rotation = 0.0
+    type = "clock"
+
+        [lockscreen_widgets.widget."lock-minute@{{MONITOR}}".settings]
+        background = false
+        center_text = true
+        clock_style = "digital"
+        color = "primary"
+        font_family = "Rubik"
+        format = "%M"
+        shadow = true
+
+    [lockscreen_widgets.widget."lock-net@{{MONITOR}}"]
+    box_height = 84.0
+    box_width = 290.0
+    cx = 1980.0
+    cy = 898.0
+    output = "{{MONITOR}}"
+    placement_height = 1440.0
+    placement_width = 3440.0
+    rotation = 0.0
+    type = "chamalka/gpu-watts:net"
+
+        [lockscreen_widgets.widget."lock-net@{{MONITOR}}".settings]
+        background = false
+
+    [lockscreen_widgets.widget."lock-ram@{{MONITOR}}"]
+    box_height = 84.0
+    box_width = 290.0
+    cx = 1612.0
+    cy = 898.0
+    output = "{{MONITOR}}"
+    placement_height = 1440.0
+    placement_width = 3440.0
+    rotation = 0.0
+    type = "chamalka/gpu-watts:mem"
+
+        [lockscreen_widgets.widget."lock-ram@{{MONITOR}}".settings]
+        background = false
+
+    [lockscreen_widgets.widget."lock-subline@{{MONITOR}}"]
+    box_height = 30.0
+    box_width = 1200.0
+    cx = 1720.0
+    cy = 1069.0
+    output = "{{MONITOR}}"
+    placement_height = 1440.0
+    placement_width = 3440.0
+    rotation = 0.0
+    type = "clock"
+
+        [lockscreen_widgets.widget."lock-subline@{{MONITOR}}".settings]
+        background = false
+        center_text = true
+        clock_style = "digital"
+        color = "primary"
+        font_family = "Rubik"
+        format = "typing harder does not help. I checked."
+        shadow = true
+
+    [lockscreen_widgets.widget."lock-tiles@{{MONITOR}}"]
+    box_height = 1400.0
+    box_width = 1400.0
+    cx = 1720.0
+    cy = 647.0
+    output = "{{MONITOR}}"
+    placement_height = 1440.0
+    placement_width = 3440.0
+    rotation = 0.0
+    type = "sticker"
+
+        [lockscreen_widgets.widget."lock-tiles@{{MONITOR}}".settings]
+        background = false
+        image_path = "{{HOME}}/.local/state/desk-widgets/lock-tiles.png"
+        opacity = 1.0
+
+    [lockscreen_widgets.widget."lock-volume@{{MONITOR}}"]
+    box_height = 112.0
+    box_width = 212.0
+    cx = 2296.0
+    cy = 537.0
+    output = "{{MONITOR}}"
+    placement_height = 1440.0
+    placement_width = 3440.0
+    rotation = 0.0
+    type = "volume"
+
+        [lockscreen_widgets.widget."lock-volume@{{MONITOR}}".settings]
+        background = false
+        show_device = false
+
+    [lockscreen_widgets.widget."lock-weather@{{MONITOR}}"]
+    box_height = 560.0
+    box_width = 560.0
+    cx = 1876.0
+    cy = 405.0
+    output = "{{MONITOR}}"
+    placement_height = 1440.0
+    placement_width = 3440.0
+    rotation = 0.0
+    type = "sticker"
+
+        [lockscreen_widgets.widget."lock-weather@{{MONITOR}}".settings]
+        background = false
+        image_path = "{{HOME}}/.local/state/desk-widgets/lock-weather.png"
+        opacity = 1.0
+
+    [lockscreen_widgets.widget."lock-week@{{MONITOR}}"]
+    box_height = 24.0
+    box_width = 230.0
+    cx = 1445.0
+    cy = 468.0
+    output = "{{MONITOR}}"
+    placement_height = 1440.0
+    placement_width = 3440.0
+    rotation = 0.0
+    type = "clock"
+
+        [lockscreen_widgets.widget."lock-week@{{MONITOR}}".settings]
+        background = false
+        center_text = false
+        clock_style = "digital"
+        color = "primary"
+        font_family = "Rubik Light"
+        format = "Week %V  ·  Day %j"
+        shadow = true
+
+    [lockscreen_widgets.widget."lock-weekday@{{MONITOR}}"]
+    box_height = 30.0
+    box_width = 230.0
+    cx = 1445.0
+    cy = 306.0
+    output = "{{MONITOR}}"
+    placement_height = 1440.0
+    placement_width = 3440.0
+    rotation = 0.0
+    type = "clock"
+
+        [lockscreen_widgets.widget."lock-weekday@{{MONITOR}}".settings]
+        background = false
+        center_text = false
+        clock_style = "digital"
+        color = "primary"
+        font_family = "Rubik"
+        format = "%^A"
+        shadow = true
+
+    [lockscreen_widgets.widget."lock-year@{{MONITOR}}"]
+    box_height = 28.0
+    box_width = 230.0
+    cx = 1445.0
+    cy = 404.0
+    output = "{{MONITOR}}"
+    placement_height = 1440.0
+    placement_width = 3440.0
+    rotation = 0.0
+    type = "clock"
+
+        [lockscreen_widgets.widget."lock-year@{{MONITOR}}".settings]
+        background = false
+        center_text = false
+        clock_style = "digital"
+        color = "on_surface"
+        font_family = "Rubik Light"
+        format = "%Y"
+        shadow = true
+
+    [lockscreen_widgets.widget."lockscreen-login-box@{{MONITOR}}"]
+    box_height = 128.0
+    box_width = 760.0
+    cx = 1720.0
+    cy = 1174.0
+    output = "{{MONITOR}}"
+    placement_height = 1440.0
+    placement_width = 3440.0
+    rotation = 0.0
+    type = "login_box"
+
+        [lockscreen_widgets.widget."lockscreen-login-box@{{MONITOR}}".settings]
+        background_color = "surface"
+        background_opacity = 0.5
+        background_radius = 26.0
+        center_password_text = true
+        input_opacity = 0.9
+        input_radius = 14.0
+        layout = "regular"
+        show_caps_lock = true
+        show_keyboard_layout = false
+        show_login_button = true
+        show_media = false
+        show_media_controls = false
+        show_password_reveal = true
+        show_session_buttons = true
+        show_unlock_hint = false
+        show_weather = false
+
+[nightlight]
+enabled = true
+temperature_night = 5600
+
+[plugins]
+enabled = [ "chamalka/gpu-watts" ]
+
+    [[plugins.source]]
+    kind = "git"
+    location = "https://github.com/noctalia-dev/official-plugins"
+    name = "official"
+
+    [[plugins.source]]
+    kind = "git"
+    location = "https://github.com/noctalia-dev/community-plugins"
+    name = "community"
+
+    [[plugins.source]]
+    kind = "path"
+    location = "{{HOME}}/.config/noctalia-plugins"
+    name = "local"
+
+[shell]
+niri_overview_type_to_launch_enabled = true
+polkit_agent = true
+
+    [shell.animation]
+    speed = 2.0
+
+    [shell.mpris]
+    blacklist = [ "kdeconnect", "Spotify", "plasma-browser-integration" ]
+
+    [shell.panel]
+    transparency_mode = "glass"
+
+[theme]
+source = "wallpaper"
+wallpaper_scheme = "m3-content"
+
+    [theme.templates]
+    builtin_ids = [ "niri", "foot" ]
+
+[wallpaper]
+directory = "{{HOME}}/Pictures/Wallpapers"
+
+
+
+
+[widget.active_window]
+max_length = 300.0
+type = "active_window"
+
+[widget.media]
+art_size = 18.0
+max_length = 200.0
+min_length = 200.0
+title_scroll = "none"
+type = "media"
+
+[widget.time]
+format = "{:%I:%M %p}"
+type = "clock"

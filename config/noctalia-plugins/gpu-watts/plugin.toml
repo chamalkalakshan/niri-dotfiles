@@ -1,0 +1,97 @@
+# Local Noctalia plugin: light desktop / lock-screen system tiles.
+# watts: NVIDIA power draw (Noctalia has no such stat).
+# cpu, mem, net: replace Noctalia's own gauges/graph, which redraw the lock
+# screen 100 times a second; these redraw only when refreshed.
+id = "chamalka/gpu-watts"
+name = "GPU Watts"
+version = "1.7.0"
+plugin_api = 43
+author = "chamalka"
+license = "MIT"
+dependencies = []
+tags = ["system"]
+icon = "bolt"
+description = "Light system tiles: GPU watts, CPU, memory, network."
+
+[[desktop_widget]]
+id = "watts"
+entry = "watts.luau"
+
+[[desktop_widget]]
+id = "cpu"
+entry = "cpu.luau"
+
+[[desktop_widget]]
+id = "mem"
+entry = "mem.luau"
+
+[[desktop_widget]]
+id = "net"
+entry = "net.luau"
+
+# The bar's time; hides while the big clock hangs under the bar (bar-clock).
+[[widget]]
+id = "bartime"
+entry = "bartime.luau"
+
+# Bar pill: CPU temp, GPU temp, GPU watts.
+[[widget]]
+id = "stats"
+entry = "stats.luau"
+
+# Bar pill: focused window title at a fixed width (workspace name when empty).
+[[widget]]
+id = "title"
+entry = "title.luau"
+
+# Top edge, middle: push the mouse up there and the control centre drops down.
+# Screen is 3440x1440; the panel sits at about x 1436-2004, y 56-550.
+[[layer]]
+id = "topedge"
+entry = "topedge.luau"
+layer = "top"
+anchors = ["top"]
+width = 520
+height = 4
+exclusive_zone = -1
+keyboard = "none"
+output = "all"
+
+# Invisible areas around the dropped panel; the mouse entering one closes it.
+# They leave a 50 px border around the panel free: x 1386-2054, y 0-600.
+[[layer]]
+id = "catch-left"
+entry = "catch.luau"
+layer = "top"
+anchors = ["top", "bottom", "left"]
+width = 1386
+height = 0
+exclusive_zone = -1
+keyboard = "none"
+output = "all"
+
+[[layer]]
+id = "catch-right"
+entry = "catch.luau"
+layer = "top"
+anchors = ["top", "bottom", "right"]
+width = 1386
+height = 0
+exclusive_zone = -1
+keyboard = "none"
+output = "all"
+
+[[layer]]
+id = "catch-bottom"
+entry = "catch.luau"
+layer = "top"
+anchors = ["bottom"]
+width = 668
+height = 840
+exclusive_zone = -1
+keyboard = "none"
+output = "all"
+
+[[service]]
+id = "edge"
+entry = "edge-service.luau"

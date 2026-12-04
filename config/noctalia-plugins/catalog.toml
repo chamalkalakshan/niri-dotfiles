@@ -1,0 +1,12 @@
+[[plugin]]
+id = "chamalka/gpu-watts"
+name = "GPU Watts"
+version = "1.5.0"
+updated_at = 1796235000
+added_at = 1796235000
+author = "chamalka"
+license = "MIT"
+icon = "bolt"
+description = "Light system tiles: GPU watts, CPU, memory, network."
+plugin_api = 43
+tags = ["system"]
