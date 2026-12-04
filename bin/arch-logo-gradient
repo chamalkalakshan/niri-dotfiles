@@ -1,0 +1,114 @@
+#!/usr/bin/env python3
+"""Write the niri greeting's Arch logo with a smooth top-to-bottom colour fade
+(primary -> secondary -> tertiary of Noctalia's wallpaper palette) as a raw
+file for fastfetch (--logo-type file-raw).
+
+In:  ~/.config/fastfetch/arch-niri.txt (shape; $1/$2/$3 markers ignored)
+     ~/.local/state/desk-widgets/noctalia-scheme.json (palette)
+Out: ~/.cache/arch-logo-noctalia.txt
+fish_greeting runs this only when the palette or shape is newer than the output.
+"""
+import json
+import os
+import re
+
+HOME = os.path.expanduser("~")
+SHAPE = f"{HOME}/.config/fastfetch/arch-niri.txt"
+SCHEME = f"{HOME}/.local/state/desk-widgets/noctalia-scheme.json"
+OUT = f"{HOME}/.cache/arch-logo-noctalia.txt"
+FALLBACK = ["b6cf92", "c0caad", "96d3b7"]
+
+
+def rgb(h):
+    h = h.lstrip("#")
+    return [int(h[i:i + 2], 16) for i in (0, 2, 4)]
+
+
+def mix(a, b, t):
+    return [round(a[i] + (b[i] - a[i]) * t) for i in range(3)]
+
+
+try:
+    c = json.load(open(SCHEME)).get("colours", {})
+    stops = [rgb(c[k]) for k in ("primary", "secondary", "tertiary")]
+except Exception:
+    stops = [rgb(h) for h in FALLBACK]
+
+lines = [re.sub(r"\$\d", "", l.rstrip("\n")) for l in open(SHAPE)]
+lines = [l for l in lines if l.strip()]
+n = max(len(lines) - 1, 1)
+out = []
+for i, line in enumerate(lines):
+    t = i / n * 2                       # 0..2 across the two halves
+    col = mix(stops[0], stops[1], t) if t <= 1 else mix(stops[1], stops[2], t - 1)
+    out.append(f"\x1b[1;38;2;{col[0]};{col[1]};{col[2]}m{line}\x1b[0m")
+os.makedirs(os.path.dirname(OUT), exist_ok=True)
+tmp = OUT + ".tmp"
+with open(tmp, "w") as f:
+    f.write("\n".join(out) + "\n")
+os.replace(tmp, OUT)
+
+# ----- image version (shown as sixel by foot): official Arch logo, diagonal
+# palette gradient, soft glow around it -> ~/.cache/arch-logo-noctalia.png
+import subprocess
+from PIL import Image, ImageFilter, ImageChops
+
+SVG = "/usr/share/pixmaps/archlinux-logo.svg"
+PNG = f"{HOME}/.cache/arch-logo-noctalia.png"
+SIZE = 560          # logo height in px (scaled down by fastfetch to the cell box)
+PAD = 70            # room for the glow
+try:
+    raw = subprocess.run(["rsvg-convert", "-h", str(SIZE), SVG],
+                         capture_output=True, check=True).stdout
+    tmp_svg = PNG + ".src.png"
+    open(tmp_svg, "wb").write(raw)
+    src = Image.open(tmp_svg).convert("RGBA")
+    os.remove(tmp_svg)
+    # archlinux-logo.svg is the mark alone (square); trim to its edges
+    mask = src.split()[3]
+    w, h = mask.size
+    # keep only the shape joined to the tip (drops the small "TM" mark)
+    from PIL import ImageDraw
+    solid = mask.point(lambda v: 255 if v > 8 else 0)
+    bb = solid.getbbox()
+    tip = next((bb[0] + i, y) for y in range(bb[1], bb[3])
+               for i in range(bb[2] - bb[0]) if solid.getpixel((bb[0] + i, y)) == 255)
+    ImageDraw.floodfill(solid, tip, 128)
+    keep = solid.point(lambda v: 255 if v == 128 else 0)
+    mark = ImageChops.multiply(mask, keep)
+    bbox = mark.getbbox()
+    mark = mark.crop(bbox)
+    mw, mh = mark.size
+    W, H = mw + 2 * PAD, mh + 2 * PAD
+    alpha = Image.new("L", (W, H), 0)
+    alpha.paste(mark, (PAD, PAD))
+
+    # diagonal gradient: top-left primary -> secondary -> bottom-right tertiary
+    grad = Image.new("RGB", (W, H))
+    px = grad.load()
+    for y in range(H):
+        for x in range(W):
+            t = (x / W * 0.45 + y / H * 0.55) * 2
+            col = mix(stops[0], stops[1], t) if t <= 1 else mix(stops[1], stops[2], t - 1)
+            px[x, y] = tuple(col)
+
+    logo = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    # glow: blurred mask tinted with the middle colour
+    glow_a = alpha.filter(ImageFilter.GaussianBlur(26)).point(lambda v: int(v * 0.55))
+    glow = Image.new("RGBA", (W, H), tuple(stops[1]) + (0,))
+    glow.putalpha(glow_a)
+    logo = Image.alpha_composite(logo, glow)
+    # the mark itself
+    body = grad.convert("RGBA")
+    body.putalpha(alpha)
+    logo = Image.alpha_composite(logo, body)
+    # thin light edge along the top-left (subtle shine)
+    shine = ImageChops.subtract(alpha, alpha.transform(alpha.size, Image.AFFINE, (1, 0, 4, 0, 1, 4)))
+    shine = shine.point(lambda v: int(v * 0.35))
+    white = Image.new("RGBA", (W, H), (255, 255, 255, 0))
+    white.putalpha(shine)
+    logo = Image.alpha_composite(logo, white)
+    logo.save(PNG + ".tmp.png")
+    os.replace(PNG + ".tmp.png", PNG)
+except Exception as e:
+    print(f"arch-logo-gradient: image: {e}", file=__import__("sys").stderr)
