@@ -1,0 +1,118 @@
+#!/usr/bin/env python3
+"""Puts a new random greeting on the Noctalia lock screen (niri session).
+Run by Noctalia's "session_unlocked" hook, so every lock shows a different one
+(changing it after unlocking avoids a flicker while the lock screen is up).
+Add or remove lines below as you like."""
+import getpass, random, socket, subprocess, time
+
+NAME = getpass.getuser().capitalize()
+GREETINGS = [
+    f"Oh no. It's {NAME} again.",
+    f"{NAME}? Never heard of them. Password.",
+    "I'd let you in, but my boss is watching.",
+    "Password. And no, I won't give hints.",
+    "You again? I just got comfortable.",
+    "I was having a lovely nap, thanks.",
+    "Fingers on keys. Brain optional.",
+    "Wrong password loads in 3... 2...",
+    "Try 'password123'. Kidding. Please don't.",
+    "I saw nothing. I was locked the whole time.",
+    "Your tabs asked where you went. All 47.",
+    "The buddy ate your homework. Not sorry.",
+    "Nobody touched your stuff. I growled.",
+    "Entry fee: one password. No refunds.",
+    "Halt! Friend or person without password?",
+    "You shall not pass. Well, maybe you.",
+    "Speak, friend, and enter. Typing also works.",
+    "It's dangerous to go alone. Take your password.",
+    "42. Great. Now the real password.",
+    "No, 'password' is still not the password.",
+    "Sudo make me a sandwich. Log in first.",
+    "Ctrl+Alt+Believe in yourself.",
+    "Have you tried typing it correctly this time?",
+    "Loading enthusiasm... 3%. That's all I have.",
+    "GPU at 20 watts. My patience at 12%.",
+    "The RGB says hi. It never stops saying hi.",
+    "I run Arch, by the way. Password?",
+    "The ultrawide saw everything. It says nothing.",
+    "The server is fine. I checked. I panicked.",
+    "Bribes accepted. Passwords preferred.",
+    "Knock knock. It's you. Unfortunately.",
+    "This PC is locked for your own safety.",
+    "I counted the pixels while you were gone.",
+    "Please hold. Your password matters to us.",
+    "Caps Lock is laughing at you. Check it.",
+    "Free Wi-Fi inside. Password outside.",
+    "Password accepted! Joke. Type it.",
+    "Somebody left me on read. Was it you?",
+    "Welcome back. I pretended to work too.",
+    "Still locked. Still gorgeous.",
+]
+SUBLINES = [
+    f"{socket.gethostname()}  ·  niri  ·  mildly judging you",
+    "the keyboard is the long flat thing",
+    "caps lock is not your friend",
+    "all systems nominal. mostly. don't ask.",
+    "uptime is temporary, style is forever",
+    "powered by coffee and questionable decisions",
+    "it works on my machine. this is my machine.",
+    "have you tried turning it off and on again?",
+    "this lock screen is 100% organic, free range",
+    "no passwords were harmed making this screen",
+    "three wrong tries and I tell the router",
+    "typing harder does not help. I checked.",
+    "the buddy is behind this screen making faces",
+    "error 404: motivation not found",
+    "warning: may contain traces of Linux",
+    "34 inches of screen and still no password",
+    "today's forecast: 100% chance of typing",
+    "I'm not locked in here with you...",
+    "press any key. no, not that one.",
+    "certified fresh since last reboot",
+]
+hour = time.localtime().tm_hour
+if hour < 5:
+    GREETINGS += ["It's very late. Even the GPU wants to sleep.", "Go to bed. I'll tell no one you were here."]
+elif hour < 12:
+    GREETINGS += [f"Morning, {NAME}. You look... awake-ish.", "Coffee first. Password second."]
+elif hour < 18:
+    GREETINGS += ["Afternoon slump? Same. Password anyway.", "Lunch was good? I had electricity."]
+else:
+    GREETINGS += [f"Evening, {NAME}. One more video, sure.", "The good wallpapers come out at night."]
+
+def current(key):
+    out = subprocess.run(["noctalia", "msg", "config-get", key], capture_output=True, text=True).stdout
+    return out.strip().strip("'\"").replace("%%", "%")
+
+def set_text(key, pool):
+    old = current(key)
+    new = random.choice([g for g in pool if g != old] or pool)
+    subprocess.run(["noctalia", "msg", "config-set", key, '"' + new.replace('"', "'").replace('%', '%%') + '"'],
+                   capture_output=True)
+
+# Both lines are "clock" widgets whose format is plain text (that is the only
+# widget type that centres its text); a literal % must be written as %%.
+time.sleep(2)      # let the unlock animation finish first
+# Never touch the lock widgets while the screen is locked: changing them then
+# crashes Noctalia (seen 2026-12-02, lock again within 2 s of an unlock) and
+# niri is left on a plain colour screen. The next unlock picks a new line.
+import fcntl, os, sys
+
+def locked():
+    try:
+        with open(os.path.expanduser("~/.local/state/desk-widgets/lock-state")) as f:
+            return f.read().strip() == "locked"
+    except OSError:
+        return False
+
+# The lock keys (~/.local/bin/niri-lock) take this same file lock, so a lock
+# request waits the few ms until the change below is finished and settled.
+gate = open(os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "noctalia-lock-greeting.lock"), "w")
+fcntl.flock(gate, fcntl.LOCK_EX)
+if locked():
+    sys.exit(0)
+set_text('lockscreen_widgets.widget."lock-greeting@{{MONITOR}}".settings.format', GREETINGS)
+if locked():
+    sys.exit(0)
+set_text('lockscreen_widgets.widget."lock-subline@{{MONITOR}}".settings.format', SUBLINES)
+time.sleep(0.3)    # let Noctalia finish applying it before a lock may start

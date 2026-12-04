@@ -1,0 +1,40 @@
+#!/usr/bin/env python3
+"""Shows a freshly drawn picture on a Noctalia lock-screen "sticker" widget.
+Usage: noctalia-lock-image <widget name, e.g. lock-weather> <picture.png|.webp>
+
+Why this exists: once the screen has been locked, Noctalia keeps the lock
+widgets' pictures in memory, so replacing the file alone changes nothing.
+The picture is therefore copied to a new name each time (<name>-<time>.png;
+a name used before would show its old remembered picture) and the widget is
+pointed at the copy.  Older copies are deleted.
+
+That is a settings change, and ANY change to the lock widgets while the screen
+is locked crashes Noctalia 5.6.0 (tested 2026-12-02, also 6 s into a lock).
+So: it shares a file lock with the lock keys (~/.local/bin/niri-lock) and does
+nothing while the screen is locked; the picture then appears after the next
+unlock (session_unlocked hook) or the next run."""
+import fcntl, glob, os, shutil, subprocess, sys, time
+
+widget, src = sys.argv[1], sys.argv[2]
+state_file = os.path.expanduser("~/.local/state/desk-widgets/lock-state")
+key = f'lockscreen_widgets.widget."{widget}@{{MONITOR}}".settings.image_path'
+
+def safe_now():
+    try:
+        return open(state_file).read().strip() != "locked"
+    except OSError:
+        return True
+
+gate = open(os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "noctalia-lock-greeting.lock"), "w")
+fcntl.flock(gate, fcntl.LOCK_EX)
+if not safe_now():
+    sys.exit(0)
+base, ext = os.path.splitext(src)
+new = f"{base}-{int(time.time())}{ext}"     # a name Noctalia has never seen
+shutil.copyfile(src, new + ".tmp")
+os.replace(new + ".tmp", new)
+subprocess.run(["noctalia", "msg", "config-set", key, f'"{new}"'], capture_output=True)
+time.sleep(0.3)                 # let Noctalia finish before a lock may start
+for old in glob.glob(glob.escape(base) + "-*" + ext):
+    if old != new:
+        os.remove(old)

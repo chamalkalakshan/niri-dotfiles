@@ -1,0 +1,170 @@
+#!/usr/bin/env python3
+"""Draws the weather card for the Noctalia lock screen (niri session):
+now + feels like, four quick facts, a temperature curve for the next hours
+and a 5-day forecast, in the current Noctalia colours.
+Output: ~/.local/state/desk-widgets/lock-weather.png, shown by the lock
+screen's "lock-weather" sticker widget.
+Run every 15 min by noctalia-lock-weather.timer and on every colour change
+(~/.local/bin/noctalia-qt-colors).  "--no-fetch" only redraws from the cache."""
+import datetime, json, os, subprocess, sys, tomllib, urllib.request
+from xml.sax.saxutils import escape
+
+W, H, PAD = 560, 410, 28
+state = os.path.expanduser("~/.local/state/desk-widgets")
+cache = f"{state}/lock-weather.json"
+out = f"{state}/lock-weather.png"
+
+# ---- colours -------------------------------------------------------------
+try:
+    col = json.load(open(f"{state}/noctalia-scheme.json"))["colours"]
+except Exception:
+    col = {}
+PRI = "#" + col.get("primary", "9fd4ff")
+TER = "#" + col.get("tertiary", "ffd29f")
+FG = "#" + col.get("onSurface", "e6e6e6")
+BG = "#" + col.get("surface", "141414")
+
+# ---- data ----------------------------------------------------------------
+def fetch():
+    cfg = tomllib.load(open(os.path.expanduser("~/.local/state/noctalia/settings.toml"), "rb"))
+    loc = cfg.get("location", {})
+    url = ("https://api.open-meteo.com/v1/forecast"
+           f"?latitude={loc.get('latitude', 0)}&longitude={loc.get('longitude', 0)}"
+           "&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m,is_day"
+           "&hourly=temperature_2m,weather_code,is_day,precipitation_probability"
+           "&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,precipitation_probability_max"
+           "&timezone=auto&forecast_days=6")
+    with urllib.request.urlopen(url, timeout=15) as r:
+        data = json.load(r)
+    data["current"]["time"]          # raises if the answer is not a forecast
+    tmp = cache + ".tmp"
+    json.dump(data, open(tmp, "w"))
+    os.replace(tmp, cache)
+
+if "--no-fetch" not in sys.argv:
+    try:
+        fetch()
+    except Exception as e:
+        print("weather fetch failed, using the last one:", e, file=sys.stderr)
+try:
+    w = json.load(open(cache))
+except Exception:
+    w = None
+
+def wmo(code, day=1):
+    """weather code -> (Material Symbols name, words)"""
+    sun = "clear_day" if day else "bedtime"
+    part = "partly_cloudy_day" if day else "partly_cloudy_night"
+    if code == 0: return sun, "Clear sky"
+    if code == 1: return sun, "Mostly clear"
+    if code == 2: return part, "Partly cloudy"
+    if code == 3: return "cloud", "Overcast"
+    if code <= 48: return "foggy", "Fog"
+    if code <= 57: return "rainy", "Drizzle"
+    if code <= 65: return "rainy", ("Light rain", "Rain", "Heavy rain")[min((code - 61) // 2, 2)]
+    if code <= 67: return "rainy", "Freezing rain"
+    if code <= 77: return "weather_snowy", "Snow"
+    if code <= 82: return "rainy", "Rain showers"
+    if code <= 86: return "weather_snowy", "Snow showers"
+    return "thunderstorm", "Thunderstorm"
+
+# ---- drawing helpers -----------------------------------------------------
+o = []
+def text(x, y, s, size=16, c=FG, a=1.0, anchor="start", weight=400, sp=0):
+    o.append(f'<text x="{x:.1f}" y="{y:.1f}" fill="{c}" fill-opacity="{a}" font-family="Rubik" font-size="{size}" '
+             f'font-weight="{weight}" letter-spacing="{sp}" text-anchor="{anchor}">{escape(str(s))}</text>')
+def icon(x, y, name, size=24, c=PRI, a=1.0, anchor="start"):
+    o.append(f'<text x="{x:.1f}" y="{y:.1f}" fill="{c}" fill-opacity="{a}" font-family="Material Symbols Rounded" '
+             f'font-size="{size}" text-anchor="{anchor}">{name}</text>')
+def clock12(t, minutes=True):
+    """12-hour time: 6:06 AM, or 6 AM without minutes"""
+    h = t.hour % 12 or 12
+    return f"{h}:{t.minute:02d} {t.strftime('%p')}" if minutes else f"{h} {t.strftime('%p')}"
+def deg(v):
+    return f"{round(v)}°"
+
+o.append(f'<rect x="0" y="0" width="{W}" height="{H}" rx="26" fill="{BG}" fill-opacity="0.5"/>')
+
+if not w:
+    icon(W / 2, H / 2, "cloud_off", 64, a=0.8, anchor="middle")
+    text(W / 2, H / 2 + 36, "No weather yet", 18, a=0.7, anchor="middle")
+else:
+    cur, hr, dy = w["current"], w["hourly"], w["daily"]
+    ic, words = wmo(cur["weather_code"], cur["is_day"])
+
+    # -- now ---------------------------------------------------------------
+    icon(PAD - 4, 116, ic, 88)
+    text(PAD + 96, 104, deg(cur["temperature_2m"]), 82, weight=300)
+    text(W - PAD, 30, "as of " + clock12(datetime.datetime.fromisoformat(cur["time"])), 11.5, a=0.5, anchor="end")
+    text(W - PAD, 60, words, 25, anchor="end", weight=500)
+    text(W - PAD, 86, f"Feels like {deg(cur['apparent_temperature'])}", 16, a=0.75, anchor="end")
+    text(W - PAD, 108, f"High {deg(dy['temperature_2m_max'][0])}   Low {deg(dy['temperature_2m_min'][0])}",
+         15, c=PRI, a=0.95, anchor="end")
+
+    # -- four quick facts --------------------------------------------------
+    now = datetime.datetime.fromisoformat(cur["time"])
+    i0 = next((i for i, t in enumerate(hr["time"]) if datetime.datetime.fromisoformat(t) >= now.replace(minute=0)), 0)
+    rain = max(hr["precipitation_probability"][i0:i0 + 6] or [0]) or 0
+    sun_events = []
+    for k in (0, 1):
+        sun_events += [(datetime.datetime.fromisoformat(dy["sunrise"][k]), "wb_twilight", "Sunrise"),
+                       (datetime.datetime.fromisoformat(dy["sunset"][k]), "wb_twilight", "Sunset")]
+    nxt = next((e for e in sun_events if e[0] > now), sun_events[-1])
+    facts = [("humidity_percentage", f"{cur['relative_humidity_2m']}%", "Humidity"),
+             ("air", f"{round(cur['wind_speed_10m'])} km/h", "Wind"),
+             ("umbrella", f"{round(rain)}%", "Rain, 6 h"),
+             (nxt[1], clock12(nxt[0]), nxt[2])]
+    gap = 10
+    cw = (W - 2 * PAD - 3 * gap) / 4
+    for n, (g, val, label) in enumerate(facts):
+        x = PAD + n * (cw + gap)
+        o.append(f'<rect x="{x:.1f}" y="134" width="{cw:.1f}" height="52" rx="14" fill="{FG}" fill-opacity="0.07"/>')
+        icon(x + 10, 171, g, 24)
+        text(x + 42, 157, val, 15, weight=500)
+        text(x + 42, 175, label, 11.5, a=0.6)
+
+    # -- temperature curve, every 2 hours ----------------------------------
+    idx = [i for i in range(i0, min(i0 + 16, len(hr["time"])), 2)][:8]
+    temps = [hr["temperature_2m"][i] for i in idx]
+    lo, hi = min(temps), max(temps)
+    span = (hi - lo) or 1
+    xs = [PAD + 22 + n * (W - 2 * PAD - 44) / (len(idx) - 1) for n in range(len(idx))]
+    ys = [262 - (t - lo) / span * 30 for t in temps]
+    pts = list(zip(xs, ys))
+    d = f"M{pts[0][0]:.1f},{pts[0][1]:.1f}"
+    for n in range(len(pts) - 1):                       # smooth line through the points
+        p0, p1, p2, p3 = pts[max(n - 1, 0)], pts[n], pts[n + 1], pts[min(n + 2, len(pts) - 1)]
+        c1 = (p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6)
+        c2 = (p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6)
+        d += f" C{c1[0]:.1f},{c1[1]:.1f} {c2[0]:.1f},{c2[1]:.1f} {p2[0]:.1f},{p2[1]:.1f}"
+    o.append(f'<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="{PRI}" stop-opacity="0.35"/>'
+             f'<stop offset="1" stop-color="{PRI}" stop-opacity="0"/></linearGradient></defs>')
+    o.append(f'<path d="{d} L{xs[-1]:.1f},282 L{xs[0]:.1f},282 Z" fill="url(#g)"/>')
+    o.append(f'<path d="{d}" fill="none" stroke="{PRI}" stroke-width="2.5" stroke-linecap="round"/>')
+    for n, i in enumerate(idx):
+        x, y = pts[n]
+        o.append(f'<circle cx="{x:.1f}" cy="{y:.1f}" r="{4 if n == 0 else 3}" fill="{PRI if n == 0 else BG}" stroke="{PRI}" stroke-width="2"/>')
+        text(x, y - 11, deg(temps[n]), 13.5, anchor="middle", weight=500, a=1 if n == 0 else 0.85)
+        icon(x, 303, wmo(hr["weather_code"][i], hr["is_day"][i])[0], 19, c=FG, a=0.8, anchor="middle")
+        label = "Now" if n == 0 else clock12(datetime.datetime.fromisoformat(hr["time"][i]), False)
+        text(x, 320, label, 11.5, a=0.6, anchor="middle")
+
+    # -- next 5 days ---------------------------------------------------------
+    o.append(f'<line x1="{PAD}" y1="332" x2="{W - PAD}" y2="332" stroke="{FG}" stroke-opacity="0.12"/>')
+    days = list(range(1, min(6, len(dy["time"]))))
+    dw = (W - 2 * PAD) / len(days)
+    for n, k in enumerate(days):
+        x = PAD + n * dw + dw / 2
+        name = datetime.date.fromisoformat(dy["time"][k]).strftime("%a").upper()
+        text(x - 34, 359, name, 12, a=0.65, sp=1)
+        icon(x + 10, 365, wmo(dy["weather_code"][k])[0], 24)
+        text(x - 34, 386, deg(dy["temperature_2m_max"][k]), 15, weight=500)
+        text(x + 2, 386, deg(dy["temperature_2m_min"][k]), 15, a=0.55)
+
+svg = (f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}">' + "".join(o) + "</svg>")
+svg_path, tmp = f"{state}/lock-weather.svg", out + ".tmp.png"
+open(svg_path, "w").write(svg)
+if subprocess.run(["rsvg-convert", "-z", "2", "-o", tmp, svg_path]).returncode == 0:
+    os.replace(tmp, out)
+    # show it (skipped while the screen is locked, see noctalia-lock-image)
+    subprocess.run([os.path.expanduser("~/.local/bin/noctalia-lock-image"), "lock-weather", out])

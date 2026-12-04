@@ -1,0 +1,68 @@
+#!/usr/bin/env python3
+"""Draws the tile backgrounds of the Noctalia lock screen's tile cluster
+(niri session) in the current Noctalia colours, plus the name under the
+profile picture.  Output: ~/.local/state/desk-widgets/lock-tiles.png, shown by
+the "lock-tiles" sticker widget that sits under the other lock widgets.
+Run on every colour change by ~/.local/bin/noctalia-qt-colors.
+
+TILES must match the widget positions in Noctalia's settings.toml
+([lockscreen_widgets]); positions here are relative to the cluster's top-left
+corner (screen 1020,200).  The weather tile is not here: it draws itself
+(~/.local/bin/noctalia-lock-weather)."""
+import getpass, json, os, socket, subprocess
+from xml.sax.saxutils import escape
+
+W, H, R = 1400, 894, 26
+TILES = {                      # name: (x, y, width, height)
+    "clock":    (0,    0,   560, 410),
+    "analog":   (1152, 0,   248, 248),
+    "volume":   (1152, 264, 248, 146),
+    "calendar": (0,    426, 400, 340),
+    "cpu":      (416,  426, 352, 162),
+    "gpu":      (784,  426, 352, 162),
+    "ram":      (416,  604, 352, 162),
+    "net":      (784,  604, 352, 162),
+    "profile":  (1152, 426, 248, 340),
+    "quote":    (0,    782, 1400, 112),   # card behind the greeting + its second line
+}
+state = os.path.expanduser("~/.local/state/desk-widgets")
+try:
+    col = json.load(open(f"{state}/noctalia-scheme.json"))["colours"]
+except Exception:
+    col = {}
+PRI = "#" + col.get("primary", "9fd4ff")
+FG = "#" + col.get("onSurface", "e6e6e6")
+BG = "#" + col.get("surface", "141414")
+
+o = [f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="{R}" fill="{BG}" fill-opacity="0.5"/>'
+     for x, y, w, h in TILES.values()]
+# clock tile: a faint line between the big numerals and the date, and a short accent
+x, y, w, h = TILES["clock"]
+o.append(f'<line x1="{x + 286}" y1="{y + 70}" x2="{x + 286}" y2="{y + h - 70}" stroke="{FG}" stroke-opacity="0.14" stroke-width="1.5"/>')
+o.append(f'<rect x="{x + 311}" y="{y + 234}" width="44" height="4" rx="2" fill="{PRI}" fill-opacity="0.9"/>')
+# quote card: big faint quotation marks left and right, a short accent on its top edge
+x, y, w, h = TILES["quote"]
+for qx, mark in ((x + 74, "\u201c"), (x + w - 74, "\u201d")):
+    o.append(f'<text x="{qx}" y="{y + 158}" fill="{PRI}" fill-opacity="0.32" font-family="Liberation Serif, DejaVu Serif, serif" font-size="210" '
+             f'font-weight="700" text-anchor="middle">{mark}</text>')
+o.append(f'<rect x="{x + w / 2 - 22}" y="{y - 2}" width="44" height="4" rx="2" fill="{PRI}" fill-opacity="0.9"/>')
+# small captions on the system tiles
+for name, label in (("cpu", "CPU"), ("gpu", "GPU POWER"), ("ram", "MEMORY"), ("net", "NETWORK")):
+    x, y, w, h = TILES[name]
+    o.append(f'<text x="{x + 24}" y="{y + 36}" fill="{PRI}" fill-opacity="0.9" font-family="Rubik" font-size="13" '
+             f'font-weight="500" letter-spacing="2.5">{label}</text>')
+# name + machine under the profile picture
+x, y, w, h = TILES["profile"]
+o.append(f'<text x="{x + w / 2}" y="{y + 262}" fill="{FG}" font-family="Rubik" font-size="26" font-weight="500" '
+         f'text-anchor="middle">{escape(getpass.getuser().capitalize())}</text>')
+o.append(f'<text x="{x + w / 2}" y="{y + 292}" fill="{PRI}" fill-opacity="0.9" font-family="Rubik" font-size="14" '
+         f'letter-spacing="1" text-anchor="middle">{escape(socket.gethostname())}</text>')
+
+svg = f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}">' + "".join(o) + "</svg>"
+svg_path, out = f"{state}/lock-tiles.svg", f"{state}/lock-tiles.png"
+open(svg_path, "w").write(svg)
+tmp = out + ".tmp.png"
+if subprocess.run(["rsvg-convert", "-z", "2", "-o", tmp, svg_path]).returncode == 0:
+    os.replace(tmp, out)
+    # show it (skipped while the screen is locked, see noctalia-lock-image)
+    subprocess.run([os.path.expanduser("~/.local/bin/noctalia-lock-image"), "lock-tiles", out])

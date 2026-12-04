@@ -1,0 +1,25 @@
+#!/usr/bin/env python3
+"""Round profile picture for the Noctalia lock screen (the "lock-avatar" sticker).
+Made from your ~/.face (the usual profile picture); does nothing without one.
+Run it once after install and again when you change ~/.face."""
+import os, subprocess, sys
+from PIL import Image, ImageDraw
+
+src = os.path.expanduser("~/.face")
+if not os.path.isfile(src):
+    sys.exit("no ~/.face: put a square picture there first")
+out_dir = os.path.expanduser("~/.local/state/desk-widgets")
+os.makedirs(out_dir, exist_ok=True)
+out = os.path.join(out_dir, "lock-avatar.png")
+
+size = 512
+im = Image.open(src).convert("RGBA")
+side = min(im.size)
+left, top = (im.width - side) // 2, (im.height - side) // 2
+im = im.crop((left, top, left + side, top + side)).resize((size, size), Image.LANCZOS)
+mask = Image.new("L", (size * 4, size * 4), 0)
+ImageDraw.Draw(mask).ellipse((0, 0, size * 4 - 1, size * 4 - 1), fill=255)
+mask = mask.resize((size, size), Image.LANCZOS)          # smooth edge
+im.putalpha(mask)
+im.save(out)
+subprocess.run([os.path.expanduser("~/.local/bin/noctalia-lock-image"), "lock-avatar", out])
