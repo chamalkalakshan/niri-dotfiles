@@ -5,9 +5,13 @@ My [niri](https://github.com/YaLTeR/niri) desktop on Arch / CachyOS, with the
 colours everywhere, glass desktop widgets with a little buddy, a tile lock screen, and a terminal with
 a gradient Arch logo. An install script puts it all in place and backs up whatever it replaces.
 
+![niri desktop with the Noctalia bar, widget cards, the buddy and the clock](docs/desktop.png)
+
 | | |
 |---|---|
-| ![Weather and system cards](https://raw.githubusercontent.com/chamalkalakshan/desk-widgets-niri/main/docs/cards-right.png) | ![The buddy talking](https://raw.githubusercontent.com/chamalkalakshan/desk-buddy/main/docs/buddy-talking.png) |
+| ![Tile lock screen](docs/lockscreen.png) | ![foot with the gradient Arch logo and fastfetch](docs/terminal.png) |
+
+*Desktop, lock screen and terminal. The town name is blurred.*
 
 ## What's in it
 
