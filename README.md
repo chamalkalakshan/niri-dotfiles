@@ -115,6 +115,9 @@ replace to `~/.local/share/niri-dotfiles/backup-<time>/`. To undo, copy those fi
   `noctalia msg lockscreen-widgets-edit` (and `-exit`) if it doesn't fit yours.
 - **Wallpapers** go in `~/Pictures/Wallpapers`; pick one with Super+Alt+W.
 - **Profile picture:** put a square picture at `~/.face`, then run `noctalia-lock-avatar`.
+- **Snap layouts:** Super+Shift+Space, or the layout button at the left of the window strip. Auto mode
+  starts off; switch it on in the dropdown. From a key binding or script: `niri-snap list` shows the
+  layouts, `niri-snap apply thirds` arranges the focused workspace.
 
 ## Files
 
