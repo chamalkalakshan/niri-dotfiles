@@ -10,6 +10,10 @@ local cpuTemp = nil
 local gpuTemp = nil
 local gpuWatts = nil
 local inFlight = false
+-- Adaptive pill width: niri-bar-title measures the bar and sends
+--   noctalia msg plugin chamalka/gpu-watts:stats all width <px>
+-- so this pill fills the space up to the time pill (0 = natural size).
+local WIDTH = 176
 
 local function findCpuSensor()
   for i = 0, 15 do
@@ -29,16 +33,24 @@ local function num(v, unit)
   return `{math.floor(v + 0.5)}{unit}`
 end
 
+local function item(icon, text)
+  return ui.row({ gap = 6, align = "center" }, {
+    ui.glyph({ name = icon, size = 15, color = "primary" }),
+    ui.label({ text = text }),
+  })
+end
+
 local function render()
-  barWidget.render(ui.row({ gap = 6, align = "center" }, {
-    ui.glyph({ name = "cpu", size = 15, color = "primary" }),
-    ui.label({ text = num(cpuTemp, "°") }),
-    ui.box({ width = 8, height = 1 }),
-    ui.glyph({ name = "device-gamepad-2", size = 15, color = "primary" }),
-    ui.label({ text = num(gpuTemp, "°") }),
-    ui.box({ width = 8, height = 1 }),
-    ui.glyph({ name = "bolt", size = 15, color = "primary" }),
-    ui.label({ text = num(gpuWatts, " W") }),
+  local opts = { gap = 14, align = "center" }
+  if WIDTH > 0 then
+    -- fixed width (digits changing must not resize the pill): readings packed left
+    opts.width = WIDTH
+    opts.justify = "start"
+  end
+  barWidget.render(ui.row(opts, {
+    item("cpu", num(cpuTemp, "°")),
+    item("device-gamepad-2", num(gpuTemp, "°")),
+    item("bolt", num(gpuWatts, " W")),
   }))
 end
 
@@ -65,6 +77,16 @@ local function poll()
     end
     render()
   end, 4000)
+end
+
+function onIpc(event, payload)
+  if event == "width" then
+    local w = tonumber(payload)
+    if w ~= nil then
+      WIDTH = math.max(0, math.min(1200, math.floor(w)))
+      render()
+    end
+  end
 end
 
 function update()

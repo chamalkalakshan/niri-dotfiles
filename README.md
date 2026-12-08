@@ -22,10 +22,20 @@ a gradient Arch logo. An install script puts it all in place and backs up whatev
   when a second window joins (`niri-lone-window-float`).
 - Gaps 8, half-width columns, bouncy workspace switch, no spinning window animations,
   `prefer-no-csd`, dark Qt apps through qtengine with Noctalia's colours.
+- Rounded window corners, a focus ring in a wallpaper-coloured gradient (Noctalia template
+  `config/noctalia/templates/niri-gradient.kdl`), and the blurred wallpaper behind the overview.
+- **Snap layouts**, like Windows 11: the layout button at the left of the bar's window strip (or
+  Super+Shift+Space) opens a dropdown with 8 layouts (halves, main + stack, thirds, wide centre,
+  grid, main + sides, quarters, tabs). Hovering one arranges the windows live as a preview; click a
+  zone to put the focused window there, or a layout's frame to arrange them all. Moving the mouse
+  away (or Esc) puts everything back. An Auto switch keeps a workspace in its layout as windows
+  open and close. Only tiled windows are arranged (`niri-snap`).
 
 **Noctalia** (`state/noctalia/settings.toml`, `config/noctalia-plugins/`)
-- Bar centre: weather, date, 12-hour time and media as floating see-through capsules; a fixed-width
-  window-title pill fed by `niri-bar-title`.
+- The bar is a tab hanging from the top edge: apps · a fixed-width **window strip** (workspace dots,
+  the workspace's window icons, the focused title; click to switch) · weather/date · CPU °, GPU °,
+  GPU watts | media · tray · status · power · 12-hour time. Opening or closing windows never moves
+  anything; `niri-bar-title` feeds the strip and evens out the gaps between the pills.
 - Glass panels, faster animations, colours follow the wallpaper (niri + foot templates).
 - Pushing the mouse to the top-middle screen edge opens the control centre (plugin
   `chamalka/gpu-watts`, which also draws the lock-screen system tiles cheaply).
@@ -63,6 +73,7 @@ a gradient Arch logo. An install script puts it all in place and backs up whatev
 | Super+Alt+V | float / tile the window |
 | Super+Alt+W | wallpaper picker |
 | Super+Alt+P | power menu |
+| Super+Shift+Space | snap layouts |
 | Super+L | lock |
 | Super+T / Super+E / Super+W | foot / Dolphin / Firefox |
 | Super+Q | close window (ignores a second press within 0.3 s) |
@@ -112,6 +123,7 @@ replace to `~/.local/share/niri-dotfiles/backup-<time>/`. To undo, copy those fi
 | `config/niri/` | `~/.config/niri/` |
 | `state/noctalia/settings.toml` | `~/.local/state/noctalia/settings.toml` |
 | `config/noctalia-plugins/` | `~/.config/noctalia-plugins/` |
+| `config/noctalia/templates/` | `~/.config/noctalia/templates/` |
 | `config/quickshell/bar-clock/` | `~/.config/quickshell/bar-clock/` |
 | `config/qtengine/config-niri.json` | `~/.config/qtengine/` |
 | `config/foot/`, `config/fish/`, `config/fastfetch/` | `~/.config/…` |

@@ -4,7 +4,7 @@
 # screen 100 times a second; these redraw only when refreshed.
 id = "chamalka/gpu-watts"
 name = "GPU Watts"
-version = "1.7.0"
+version = "1.9.0"
 plugin_api = 43
 author = "chamalka"
 license = "MIT"
@@ -39,6 +39,11 @@ entry = "bartime.luau"
 id = "stats"
 entry = "stats.luau"
 
+# Bar pill: workspaces + windows + title in one fixed-width pill (fed by niri-bar-title).
+[[widget]]
+id = "strip"
+entry = "strip.luau"
+
 # Bar pill: focused window title at a fixed width (workspace name when empty).
 [[widget]]
 id = "title"
@@ -49,7 +54,7 @@ entry = "title.luau"
 [[layer]]
 id = "topedge"
 entry = "topedge.luau"
-layer = "top"
+layer = "overlay"
 anchors = ["top"]
 width = 520
 height = 4
@@ -91,6 +96,17 @@ height = 840
 exclusive_zone = -1
 keyboard = "none"
 output = "all"
+
+# Snap layouts picker (2026-12-09): opened by the layout button in the window strip
+# or Mod+Shift+Space; the arranging is done by ~/.local/bin/niri-snap.
+[[panel]]
+id = "snap"
+entry = "snap.luau"
+width = 640
+height = 250
+placement = "attached"
+position = "auto"
+open_near_click = true
 
 [[service]]
 id = "edge"

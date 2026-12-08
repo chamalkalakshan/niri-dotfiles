@@ -113,10 +113,14 @@ say "niri"
 put config/niri/config.kdl "$HOME/.config/niri/config.kdl"
 [ -e "$HOME/.config/niri/lone-window.kdl" ] || put config/niri/lone-window.kdl "$HOME/.config/niri/lone-window.kdl"
 [ -e "$HOME/.config/niri/noctalia.kdl" ] || put config/niri/noctalia.kdl "$HOME/.config/niri/noctalia.kdl"
+# focus-ring gradient: Noctalia rewrites it from the template on every colour change;
+# this first copy only has to exist so config.kdl's include works before that.
+[ -e "$HOME/.config/niri/noctalia-gradient.kdl" ] || put config/niri/noctalia-gradient.kdl "$HOME/.config/niri/noctalia-gradient.kdl"
 
 say "Noctalia"
 put state/noctalia/settings.toml "$HOME/.local/state/noctalia/settings.toml"
 put config/noctalia-plugins/catalog.toml "$HOME/.config/noctalia-plugins/catalog.toml"
+put config/noctalia/templates/niri-gradient.kdl "$HOME/.config/noctalia/templates/niri-gradient.kdl"
 for f in "$HERE"/config/noctalia-plugins/gpu-watts/*; do
     put "config/noctalia-plugins/gpu-watts/$(basename "$f")" "$HOME/.config/noctalia-plugins/gpu-watts/$(basename "$f")"
 done

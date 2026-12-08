@@ -7,8 +7,11 @@
 -- on every focus / title / workspace change (and every 20 s, so a Noctalia
 -- restart is caught up quickly).
 
-local WIDTH = 300      -- px, whole pill content
-local MAX_CHARS = 38   -- longer titles are cut with "…"
+-- WIDTH is adaptive: niri-bar-title measures the bar and sends
+--   noctalia msg plugin chamalka/gpu-watts:title all width <px>
+-- so this pill always fills the space up to the weather/date pill.
+local WIDTH = 284      -- px, whole pill content (start value until the first "width")
+local MAX_CHARS = 36   -- longer titles are cut with "…" (follows WIDTH)
 local icon = "app-window"
 local text = "…"
 
@@ -27,6 +30,15 @@ local function render()
 end
 
 function onIpc(event, payload)
+  if event == "width" then
+    local w = tonumber(payload)
+    if w ~= nil then
+      WIDTH = math.max(80, math.min(1200, math.floor(w)))
+      MAX_CHARS = math.max(6, math.floor((WIDTH - 24) / 7.6))
+      render()
+    end
+    return
+  end
   if event == "set" and type(payload) == "string" then
     local i, t = string.match(payload, "^([^|]*)|(.*)$")
     if i ~= nil then

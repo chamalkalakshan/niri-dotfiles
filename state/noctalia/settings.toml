@@ -1,27 +1,34 @@
 config_version = 20
 
+[backdrop]
+enabled = true
+
 [bar.default]
-background_opacity = 0.0
+background_opacity = 0.62
 capsule = true
 capsule_fill = "surface"
 capsule_group = [
-    { id = "apps", members = [ "launcher", "wallpaper" ] },
+    { id = "apps", members = [ "launcher", "wallpaper", "notifications", "clipboard" ] },
     { id = "now", members = [ "weather", "date" ], widget_spacing = 14 },
-    { id = "status", members = [ "notifications", "clipboard", "network", "bluetooth", "volume", "brightness", "battery" ], widget_spacing = 10 },
+    { id = "status", members = [ "network", "bluetooth", "volume", "brightness", "battery" ], widget_spacing = 10 },
     { id = "power", members = [ "control-center", "session" ] }
 ]
 capsule_opacity = 0.62
 capsule_padding = 12.0
-capsule_thickness = 0.86
-center = [ "chamalka/gpu-watts:bartime" ]
-concave_edge_corners = false
-end = [ "chamalka/gpu-watts:stats", "media", "tray", "group:status", "group:power" ]
-margin_edge = 6
-margin_ends = 600
+capsule_thickness = 0.9
+center = []
+concave_edge_corners = true
+end = [ "media", "tray", "group:status", "group:power", "chamalka/gpu-watts:bartime" ]
+margin_edge = 0
+margin_ends = 938
 padding = 0
+radius_bottom_left = 20
+radius_bottom_right = 20
+radius_top_left = 0
+radius_top_right = 0
 shadow = false
-start = [ "group:apps", "workspaces", "taskbar", "chamalka/gpu-watts:title", "group:now" ]
-thickness = 40
+start = [ "group:apps", "chamalka/gpu-watts:strip", "group:now", "chamalka/gpu-watts:stats" ]
+thickness = 38
 widget_spacing = 8
 
 [desktop_widgets]
@@ -725,8 +732,10 @@ enabled = [ "chamalka/gpu-watts" ]
     name = "local"
 
 [shell]
+corner_radius_scale = 1.17
 niri_overview_type_to_launch_enabled = true
 polkit_agent = true
+time_format = "{:%I:%M %p}"
 
     [shell.animation]
     speed = 2.0
@@ -743,6 +752,10 @@ wallpaper_scheme = "m3-content"
 
     [theme.templates]
     builtin_ids = [ "niri", "foot" ]
+
+        [theme.templates.user.niri-gradient]
+        input_path = "{{HOME}}/.config/noctalia/templates/niri-gradient.kdl"
+        output_path = "{{HOME}}/.config/niri/noctalia-gradient.kdl"
 
 [wallpaper]
 directory = "{{HOME}}/Pictures/Wallpapers"

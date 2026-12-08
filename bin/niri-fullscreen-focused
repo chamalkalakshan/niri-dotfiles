@@ -1,0 +1,5 @@
+#!/bin/sh
+# Exit 0 if niri's focused window is fullscreen (as tall as its output), else 1.
+# Used by the Noctalia top-edge strip (gpu-watts/topedge.luau).
+h=$(niri msg -j focused-output | jq '.logical.height') || exit 1
+niri msg -j focused-window | jq -e --argjson h "$h" '.layout.tile_size[1] >= $h' >/dev/null

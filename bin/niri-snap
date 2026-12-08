@@ -1,0 +1,576 @@
+#!/usr/bin/env python3
+"""niri-snap: Windows-style "snap layouts" for niri (set up 2026-12-09).
+
+Arranges the tiled windows of the focused workspace into a layout so they fill
+the monitor. Picked from the top bar (window strip -> layout button -> panel
+"chamalka/gpu-watts:snap") or Mod+Shift+Space.
+
+  niri-snap apply LAYOUT            arrange all windows; the focused one becomes the main one
+  niri-snap apply LAYOUT --zone N   put the focused window in zone N (1 = first), the rest fill the others
+  niri-snap preview LAYOUT [--zone N]  like apply, but remembers the arrangement before (hover in the panel)
+  niri-snap revert                  put back the arrangement from before the previews
+  niri-snap auto on|off|toggle      auto mode: re-arrange when windows open / close
+  niri-snap status                  JSON for the panel
+  niri-snap daemon                  run in the background (auto mode + tells the bar the current layout);
+                                    started from config.kdl under niri-keep
+  niri-snap list                    the layouts
+
+Only tiled windows are arranged. Floating windows (incl. a lone window that
+niri-lone-window-float floats in the middle) are left alone.
+Remembered per workspace in $XDG_RUNTIME_DIR/niri-snap.json (gone at logout);
+the auto on/off switch lives in ~/.local/state/niri-snap/auto.
+"""
+import json
+import os
+import subprocess
+import sys
+import threading
+import time
+
+# Each layout: columns as (width %, rows); zones are numbered left->right, top->bottom.
+# "fill": order in which zones are filled when windows are fewer than zones
+#         (first = the main zone, gets the focused window).
+# "extra": columns that take windows beyond the zones (round robin), stacked.
+LAYOUTS = {
+    "halves":   {"name": "Halves",        "cols": [(50, 1), (50, 1)],                    "fill": [0, 1],          "extra": [1]},
+    "main":     {"name": "Main + stack",  "cols": [(66.667, 1), (33.333, 2)],            "fill": [0, 1, 2],       "extra": [1]},
+    "thirds":   {"name": "Thirds",        "cols": [(33.333, 1)] * 3,                     "fill": [0, 1, 2],       "extra": [2]},
+    "centre":   {"name": "Wide centre",   "cols": [(25, 1), (50, 1), (25, 1)],           "fill": [1, 0, 2],       "extra": [2, 0]},
+    "grid":     {"name": "Grid",          "cols": [(50, 2), (50, 2)],                    "fill": [0, 2, 1, 3],    "extra": [1, 0]},
+    "sides":    {"name": "Main + sides",  "cols": [(25, 2), (50, 1), (25, 2)],           "fill": [2, 0, 3, 1, 4], "extra": [3, 0]},
+    "quarters": {"name": "Quarters",      "cols": [(25, 1)] * 4,                         "fill": [0, 1, 2, 3],    "extra": [3]},
+    "tabs":     {"name": "Tabs",          "cols": [(100, 1)],                            "fill": [0],             "extra": [0], "tabbed": True},
+}
+ORDER = ["halves", "main", "thirds", "centre", "grid", "sides", "quarters", "tabs"]
+
+RUN = os.environ.get("XDG_RUNTIME_DIR", "/tmp")
+STATE_FILE = os.path.join(RUN, "niri-snap.json")
+AUTO_FILE = os.path.expanduser("~/.local/state/niri-snap/auto")
+LOCK_FILE = os.path.join(RUN, "niri-snap.lock")
+BAR_IPC = ["noctalia", "msg", "plugin", "chamalka/gpu-watts:strip", "all", "snap"]
+GAP = 8             # config.kdl layout { gaps 8 }
+DEBOUNCE = 0.9      # s of quiet after window open/close before auto re-arranging
+
+
+# ---------------------------------------------------------------- niri helpers
+# Talks to niri over its socket, one connection for the whole run: a request
+# takes ~0.1 ms instead of ~7 ms for a `niri msg` process, so a whole
+# re-arrangement reaches niri within a frame or two and the windows glide
+# straight to their new places instead of visibly passing through every step.
+import socket
+
+_sock = None
+
+
+def _conn():
+    global _sock
+    if _sock is None:
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        s.connect(os.environ["NIRI_SOCKET"])
+        _sock = (s, s.makefile("rw", encoding="utf-8"))
+    return _sock[1]
+
+
+def request(req):
+    global _sock
+    for attempt in (0, 1):
+        try:
+            f = _conn()
+            f.write(json.dumps(req) + "\n")
+            f.flush()
+            line = f.readline()
+            if not line:
+                raise OSError("niri closed the socket")
+            reply = json.loads(line)
+            if "Err" in reply:
+                print("niri-snap: niri said:", reply["Err"], "for", req, file=sys.stderr)
+                return None
+            return reply.get("Ok")
+        except (OSError, ValueError, KeyError):
+            _sock = None
+            if attempt:
+                raise
+    return None
+
+
+_QUERIES = {"windows": "Windows", "workspaces": "Workspaces", "outputs": "Outputs"}
+
+
+def msg_json(what):
+    r = request(_QUERIES[what])
+    return r.get(_QUERIES[what]) if isinstance(r, dict) else None
+
+
+def act(name, *args):
+    """Same spelling as `niri msg action ...`, sent over the socket."""
+    a = [str(x) for x in args]
+    wid = None
+    if "--id" in a:
+        i = a.index("--id")
+        wid = int(a[i + 1])
+        del a[i:i + 2]
+    if name == "focus-window":
+        body = {"FocusWindow": {"id": wid}}
+    elif name == "set-column-display":
+        body = {"SetColumnDisplay": {"display": a[0].capitalize()}}
+    elif name == "expel-window-from-column":
+        body = {"ExpelWindowFromColumn": {}}
+    elif name == "consume-or-expel-window-right":
+        body = {"ConsumeOrExpelWindowRight": {"id": wid}}
+    elif name == "move-column-to-index":
+        body = {"MoveColumnToIndex": {"index": int(a[0])}}
+    elif name == "consume-window-into-column":
+        body = {"ConsumeWindowIntoColumn": {}}
+    elif name == "set-column-width":
+        body = {"SetColumnWidth": {"change": {"SetProportion": float(a[0].rstrip("%"))}}}
+    elif name == "reset-window-height":
+        body = {"ResetWindowHeight": {"id": wid}}
+    elif name == "set-window-height":
+        body = {"SetWindowHeight": {"id": wid, "change": {"SetFixed": int(float(a[0]))}}}
+    elif name == "focus-column-first":
+        body = {"FocusColumnFirst": {}}
+    elif name == "focus-column-last":
+        body = {"FocusColumnLast": {}}
+    else:
+        raise ValueError("unknown action " + name)
+    request({"Action": body})
+
+
+def focused_ws():
+    for w in msg_json("workspaces") or []:
+        if w.get("is_focused"):
+            return w
+    return None
+
+
+def tiled(ws_id):
+    """Tiled windows of a workspace as {id: (col, tile)}; plus the focused window id."""
+    res, focus, recent, best = {}, None, None, -1.0
+    for w in msg_json("windows") or []:
+        if w.get("workspace_id") != ws_id or w.get("is_floating"):
+            continue
+        pos = (w.get("layout") or {}).get("pos_in_scrolling_layout")
+        if pos:
+            res[w["id"]] = tuple(pos)
+            if w.get("is_focused"):
+                focus = w["id"]
+            ts = w.get("focus_timestamp") or {}
+            t = ts.get("secs", 0) + ts.get("nanos", 0) / 1e9
+            if t > best:
+                best, recent = t, w["id"]
+    # While the snap panel is open it holds the keyboard and niri reports no
+    # focused window; the most recently focused one is the one the user means.
+    return res, focus or recent
+
+
+def columns_of(pos):
+    cols = {}
+    for wid, (c, t) in pos.items():
+        cols.setdefault(c, []).append((t, wid))
+    return [[wid for _, wid in sorted(cols[c])] for c in sorted(cols)]
+
+
+# ---------------------------------------------------------------- state
+def load_state():
+    try:
+        with open(STATE_FILE) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def save_state(st):
+    tmp = STATE_FILE + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(st, f)
+    os.replace(tmp, STATE_FILE)
+
+
+def auto_on():
+    try:
+        with open(AUTO_FILE) as f:
+            return f.read().strip() == "on"
+    except OSError:
+        return False
+
+
+def set_auto(val):
+    os.makedirs(os.path.dirname(AUTO_FILE), exist_ok=True)
+    with open(AUTO_FILE, "w") as f:
+        f.write("on\n" if val else "off\n")
+
+
+def tell_bar(layout):
+    subprocess.run([*BAR_IPC, layout or "none"], capture_output=True, timeout=5)
+
+
+# ---------------------------------------------------------------- planning
+def plan(layout, order):
+    """order: window ids, main one first. -> list of (width %, [ids]) left->right."""
+    L = LAYOUTS[layout]
+    zones = []                      # zone index -> column index
+    for ci, (_, rows) in enumerate(L["cols"]):
+        zones += [ci] * rows
+    cols = [[] for _ in L["cols"]]
+    # windows into zones in fill order, remembering zone (=row) order inside a column
+    placed = {}
+    for wid, z in zip(order, L["fill"]):
+        placed[z] = wid
+    for z in sorted(placed):
+        cols[zones[z]].append(placed[z])
+    for i, wid in enumerate(order[len(L["fill"]):]):
+        cols[L["extra"][i % len(L["extra"])]].append(wid)
+    used = [(L["cols"][ci][0], ids) for ci, ids in enumerate(cols) if ids]
+    total = sum(w for w, _ in used) or 100
+    return [(w * 100.0 / total, ids) for w, ids in used]
+
+
+def zone_order(layout, order, focus, zone):
+    """Put `focus` in zone `zone` (0-based); the other windows keep their order."""
+    L = LAYOUTS[layout]
+    nz = len(L["fill"])
+    zone = max(0, min(zone, nz - 1))
+    rest = [w for w in order if w != focus]
+    slots = [None] * nz
+    slots[zone] = focus
+    it = iter(rest)
+    # fill the remaining zones in the layout's fill order
+    for z in L["fill"]:
+        if slots[z] is None:
+            slots[z] = next(it, None)
+    # back to "fill order" sequence expected by plan()
+    seq = [slots[z] for z in L["fill"] if slots[z] is not None]
+    return seq + list(it)
+
+
+# ---------------------------------------------------------------- arranging
+def _cols_now(ws_id):
+    pos, _f = tiled(ws_id)
+    return columns_of(pos)
+
+
+def arrange(target, focus):
+    """target: [(width %, [ids])], left->right. Works on the focused workspace.
+    Only does what is needed: columns that are already right are left as they are."""
+    ws_id = focused_ws()["id"]
+    want_cols = [tuple(ids) for _, ids in target]
+    # 1. break up columns that are not one of the wanted columns (no focus change needed)
+    for _ in range(64):
+        bad = [c for c in _cols_now(ws_id) if len(c) > 1 and tuple(c) not in want_cols]
+        if not bad:
+            break
+        act("focus-window", "--id", bad[0][0])
+        act("set-column-display", "normal")
+        act("consume-or-expel-window-right", "--id", bad[0][-1])
+    # 2. order the columns: a wanted column that already exists moves as one
+    cols = _cols_now(ws_id)
+    existing = {tuple(c) for c in cols if len(c) > 1}
+    seq = []                       # first window of each column, in the wanted order
+    for ids in want_cols:
+        if ids in existing:
+            seq.append(ids[0])
+        else:
+            seq.extend(ids)
+    for i, wid in enumerate(seq, 1):
+        idx = next((n for n, c in enumerate(_cols_now(ws_id), 1) if wid in c), None)
+        if idx != i:
+            act("focus-window", "--id", wid)
+            act("move-column-to-index", i)
+    # 3. stack the windows that share a column (consume = pull in the column on the right)
+    for ids in want_cols:
+        if len(ids) > 1 and ids not in existing:
+            act("focus-window", "--id", ids[0])
+            for _x in ids[1:]:
+                act("consume-window-into-column")
+    # 4. widths and even heights. Always sent: niri reports a window's new size only
+    #    after the app has redrawn, so "already right" can't be judged from the sizes,
+    #    and repeating the same width/height changes nothing on screen.
+    for width, ids in target:
+        act("focus-window", "--id", ids[0])
+        act("set-column-width", f"{width:.3f}%")
+        if len(ids) > 1:
+            act("set-column-display", "normal")      # tabs are set again by the caller
+            for wid in ids:
+                act("reset-window-height", "--id", wid)
+    # 5. view starts at the first column, focus back where it was
+    def view_to_start():
+        # niri only scrolls when the focused column is not fully visible, so a view
+        # left part-way (first column already "visible" in the middle of the screen)
+        # would stay. Last column first: the view lines up with the right edge; with
+        # everything fitting, that puts the whole layout on screen. Then the first.
+        act("focus-window", "--id", want_cols[0][0])
+        act("focus-column-last")
+        act("focus-column-first")
+        if focus is not None and any(focus in ids for ids in want_cols):
+            act("focus-window", "--id", focus)
+
+    view_to_start()
+    # niri places the view using the widths the apps have *now*; they take their new
+    # width a moment later, and a view placed for the old (wider) columns stays shifted,
+    # pushing windows off the screen. Wait until the widths have arrived, then place
+    # the view again.
+    if wait_for_widths(ws_id, target):
+        view_to_start()
+
+
+def wait_for_widths(ws_id, target, timeout=1.0):
+    """True once every column's first window has (about) its new width."""
+    outs = msg_json("outputs") or {}
+    ws = next((w for w in msg_json("workspaces") or [] if w["id"] == ws_id), None)
+    view = (outs.get(ws.get("output")) or {}).get("logical", {}).get("width", 3440) if ws else 3440
+    want = {ids[0]: pct / 100.0 * (view - GAP) - GAP for pct, ids in target}
+    end = time.time() + timeout
+    while time.time() < end:
+        sizes = {w["id"]: w["layout"]["tile_size"][0] for w in msg_json("windows") or []
+                 if w["id"] in want}
+        if all(abs(sizes.get(i, -99) - px) <= 4 for i, px in want.items()):
+            return True
+        time.sleep(0.02)
+    return True     # an app that refuses the width (minimum size): place the view anyway
+
+
+def apply(layout, zone=None, auto=False, preview_from=None):
+    ws = focused_ws()
+    if not ws:
+        return "no workspace"
+    only = os.environ.get("NIRI_SNAP_ONLY_WS")   # testing guard: never touch another workspace
+    if only and str(ws["id"]) != only:
+        return "refused: focused workspace is not " + only
+    pos, focus = tiled(ws["id"])
+    if not pos:
+        return "no tiled windows"
+    st = load_state()
+    key = str(ws["id"])
+    current = [w for col in columns_of(pos) for w in col]
+    if preview_from is None and os.path.exists(PREVIEW_FILE):
+        # a click after hovering: start from the arrangement before the previews
+        try:
+            with open(PREVIEW_FILE) as f:
+                snap = json.load(f)
+            if snap.get("ws") == ws["id"]:
+                preview_from = (None, None)
+                saved = [w for c in snap["cols"] for w in c["ids"]]
+                current = [w for w in saved if w in pos] + [w for w in current if w not in saved]
+                focus = snap.get("focus") if snap.get("focus") in pos else focus
+            os.unlink(PREVIEW_FILE)
+        except (OSError, ValueError):
+            pass
+        preview_from = None
+    elif preview_from is not None:
+        saved, sfocus = preview_from
+        current = [w for w in saved if w in pos] + [w for w in current if w not in saved]
+        if sfocus in pos:
+            focus = sfocus
+    if auto:
+        prev = st.get(key, {}).get("order", [])
+        order = [w for w in prev if w in pos] + [w for w in current if w not in prev]
+    elif zone is not None and focus:
+        order = zone_order(layout, current, focus, zone)
+    else:
+        order = ([focus] if focus else []) + [w for w in current if w != focus]
+    target = plan(layout, order)
+    if LAYOUTS[layout].get("tabbed"):
+        target = [(100.0, order)]
+    arrange(target, focus)
+    if LAYOUTS[layout].get("tabbed"):
+        act("focus-window", "--id", order[0])
+        act("set-column-display", "tabbed")
+        if focus:
+            act("focus-window", "--id", focus)
+    if preview_from is not None:
+        return "preview"
+    st[key] = {"layout": layout, "order": order, "ids": sorted(pos)}
+    save_state(st)
+    tell_bar(layout)
+    return "ok"
+
+
+# ---------------------------------------------------------------- live preview
+# Hovering a layout in the panel arranges the windows for real ("preview").
+# The arrangement from before the first preview is kept in PREVIEW_FILE and put
+# back by "revert" (mouse left the layouts / panel closed without a click).
+# "apply" (a click) keeps what is on screen and forgets the saved arrangement.
+PREVIEW_FILE = os.path.join(RUN, "niri-snap-preview.json")
+
+
+def snapshot(ws_id):
+    """Current tiled arrangement: columns with width %, window heights, tabbed."""
+    wins = {w["id"]: w for w in msg_json("windows") or []
+            if w.get("workspace_id") == ws_id and not w.get("is_floating")
+            and (w.get("layout") or {}).get("pos_in_scrolling_layout")}
+    outs = msg_json("outputs") or {}
+    ws = next((w for w in msg_json("workspaces") or [] if w["id"] == ws_id), None)
+    view = (outs.get(ws.get("output")) or {}).get("logical", {}).get("width", 3440) if ws else 3440
+    pos = {wid: tuple(w["layout"]["pos_in_scrolling_layout"]) for wid, w in wins.items()}
+    cols = []
+    for ids in columns_of(pos):
+        sizes = [wins[i]["layout"]["tile_size"] for i in ids]
+        width = sizes[0][0]
+        heights = [s[1] for s in sizes]
+        # tabbed column: every window has the full column height
+        tabbed = len(ids) > 1 and all(abs(h - heights[0]) < 2 for h in heights) and heights[0] > 1000
+        even = max(heights) - min(heights) < 4
+        cols.append({"pct": (width + GAP) * 100.0 / (view - GAP), "ids": ids,
+                     "heights": None if (even or tabbed) else heights, "tabbed": tabbed})
+    focus = next((wid for wid, w in wins.items() if w.get("is_focused")), None)
+    return {"ws": ws_id, "cols": cols, "focus": focus}
+
+
+def restore(snap):
+    ws = focused_ws()
+    if not ws or ws["id"] != snap["ws"]:
+        return "other workspace"
+    pos, focus = tiled(ws["id"])
+    seen = set()
+    target, extra = [], []
+    for c in snap["cols"]:
+        ids = [i for i in c["ids"] if i in pos]
+        seen.update(ids)
+        if ids:
+            target.append((c["pct"], ids, c))
+    extra = [w for col in columns_of(pos) for w in col if w not in seen]
+    for wid in extra:                       # opened meanwhile: own column at the end
+        target.append((50.0, [wid], {"heights": None, "tabbed": False}))
+    if not target:
+        return "nothing"
+    arrange([(p, ids) for p, ids, _ in target], snap.get("focus") or focus)
+    for _p, ids, c in target:
+        if c.get("tabbed"):
+            act("focus-window", "--id", ids[0])
+            act("set-column-display", "tabbed")
+        elif c.get("heights") and len(c["heights"]) == len(ids):
+            for wid, h in zip(ids, c["heights"]):
+                act("set-window-height", "--id", wid, str(int(h)))
+    f = snap.get("focus") or focus
+    if f in pos:
+        act("focus-window", "--id", f)
+    return "ok"
+
+
+def preview(layout, zone=None):
+    ws = focused_ws()
+    if not ws:
+        return "no workspace"
+    try:
+        with open(PREVIEW_FILE) as f:
+            snap = json.load(f)
+        if snap.get("ws") != ws["id"]:
+            snap = None
+    except (OSError, ValueError):
+        snap = None
+    if snap is None:
+        snap = snapshot(ws["id"])
+        with open(PREVIEW_FILE, "w") as f:
+            json.dump(snap, f)
+    # always arrange from the saved arrangement's order, so previews don't drift
+    order_src = [w for c in snap["cols"] for w in c["ids"]]
+    return apply(layout, zone, preview_from=(order_src, snap.get("focus")))
+
+
+def revert():
+    try:
+        with open(PREVIEW_FILE) as f:
+            snap = json.load(f)
+    except (OSError, ValueError):
+        return "nothing to revert"
+    os.unlink(PREVIEW_FILE)
+    return restore(snap)
+
+
+def with_lock(fn, *a, **kw):
+    import fcntl
+    with open(LOCK_FILE, "w") as lf:
+        fcntl.flock(lf, fcntl.LOCK_EX)
+        return fn(*a, **kw)
+
+
+# ---------------------------------------------------------------- daemon
+def daemon():
+    """Follows niri: tells the bar the focused workspace's layout and, with auto
+    mode on, re-arranges a remembered workspace when its tiled windows change."""
+    timer = [None]
+    last_ws = [None]
+
+    def check():
+        timer[0] = None
+        try:
+            ws = focused_ws()
+            if not ws:
+                return
+            st = load_state()
+            ent = st.get(str(ws["id"]))
+            if ws["id"] != last_ws[0]:
+                last_ws[0] = ws["id"]
+                tell_bar(ent["layout"] if ent else None)
+            if not ent or not auto_on():
+                return
+            pos, _f = tiled(ws["id"])
+            if sorted(pos) == ent.get("ids") or len(pos) < 2:
+                return
+            with_lock(apply, ent["layout"], auto=True)
+        except Exception as e:  # keep running; niri-keep would restart us anyway
+            print("niri-snap:", e, file=sys.stderr)
+
+    def poke(delay):
+        if timer[0]:
+            timer[0].cancel()
+        timer[0] = threading.Timer(delay, check)
+        timer[0].daemon = True
+        timer[0].start()
+
+    p = subprocess.Popen(["niri", "msg", "-j", "event-stream"], stdout=subprocess.PIPE, text=True)
+    for line in p.stdout:
+        try:
+            ev = next(iter(json.loads(line)))
+        except (ValueError, StopIteration):
+            continue
+        if ev in ("WindowOpenedOrChanged", "WindowClosed", "WindowsChanged"):
+            poke(DEBOUNCE)
+        elif ev in ("WorkspaceActivated", "WorkspacesChanged"):
+            poke(0.15)
+    sys.exit(1)
+
+
+# ---------------------------------------------------------------- CLI
+def main(argv):
+    if not argv or argv[0] in ("-h", "--help"):
+        print(__doc__)
+        return 0
+    cmd = argv[0]
+    if cmd == "list":
+        for k in ORDER:
+            print(k, "-", LAYOUTS[k]["name"])
+    elif cmd == "apply":
+        if len(argv) < 2 or argv[1] not in LAYOUTS:
+            print("layouts:", " ".join(ORDER), file=sys.stderr)
+            return 2
+        zone = None
+        if "--zone" in argv:
+            zone = int(argv[argv.index("--zone") + 1]) - 1
+        print(with_lock(apply, argv[1], zone))
+    elif cmd == "preview":
+        if len(argv) < 2 or argv[1] not in LAYOUTS:
+            return 2
+        zone = int(argv[argv.index("--zone") + 1]) - 1 if "--zone" in argv else None
+        print(with_lock(preview, argv[1], zone))
+    elif cmd == "revert":
+        print(with_lock(revert))
+    elif cmd == "auto":
+        val = argv[1] if len(argv) > 1 else "toggle"
+        set_auto(not auto_on() if val == "toggle" else val == "on")
+        print("on" if auto_on() else "off")
+    elif cmd == "status":
+        ws = focused_ws()
+        ent = load_state().get(str(ws["id"])) if ws else None
+        n = len(tiled(ws["id"])[0]) if ws else 0
+        print(json.dumps({"layout": ent["layout"] if ent else "", "auto": auto_on(), "windows": n}))
+    elif cmd == "daemon":
+        daemon()
+    else:
+        print(__doc__)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

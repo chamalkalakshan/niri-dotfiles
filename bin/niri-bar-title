@@ -1,21 +1,86 @@
 #!/usr/bin/env python3
-"""Feed the focused window's title to the Noctalia bar pill
-chamalka/gpu-watts:title (see ~/.config/noctalia-plugins/gpu-watts/title.luau).
+"""Feed the Noctalia bar's window strip (chamalka/gpu-watts:strip, see
+~/.config/noctalia-plugins/gpu-watts/strip.luau): workspaces, the windows of
+the focused workspace and the focused title, in one fixed-width pill.
 
-Listens to `niri msg -j event-stream`; on every focus / title / workspace
-change it sends `noctalia msg plugin chamalka/gpu-watts:title all set
-"<icon>|<text>"` (only when the text changed), and repeats it every 20 s so a
-restarted Noctalia catches up. Empty workspace -> "Workspace N".
+Listens to `niri msg -j event-stream`; on every window / workspace change it
+sends `noctalia msg plugin chamalka/gpu-watts:strip all state "<payload>"`
+(only when it changed) and repeats it every 20 s so a restarted Noctalia
+catches up. Empty workspace -> "Workspace N".
+
+Keeps the bar free of gaps (user 2026-12-05): the strip is the only elastic
+pill; fit() (every FIT_EVERY s) grabs the bar strip with grim, finds the stats
+text and the media pill's first ink, and sets the strip width so the pills
+are 8 px apart. Window changes never change the strip's width.
+
+Also slides the bar up a little while the focused window is full height
+(alone in its column, any width; not stacked with another window). Fullscreen
+does not count (the window covers the bar then):
+`noctalia msg config-set` bar.default.thickness / margin_edge between
+ROOMY (normal) and SNUG (full-height window focused). That rewrites settings.toml
+and reloads the bar widgets, so the title is re-sent right after.
+
+Also keeps the bar free of uneven gaps (user 2026-12-05: "make the pill
+adaptive to fill every gap every time"): the time sits alone in the bar centre;
+the title pill (left of weather/date) and the stats pill (right of the time)
+are resized so the pills next to the time are always exactly
+`widget_spacing` (8 px) away. Noctalia cannot report widget sizes, so fit()
+grabs a 27 px high strip of the bar with grim and finds text / icons (they
+always contrast strongly with the bar; pill edges do not on dark wallpaper),
+compares the space between the time text and its neighbours with the
+calibrated values below, and sends
+`noctalia msg plugin chamalka/gpu-watts:{title,stats} all width <px>`.
+Runs after every title send and every REPEAT s (weather text, tray icons).
 
 Started by ~/.config/niri/config.kdl (spawn-sh-at-startup); exits with niri.
 """
 import json
+import os
 import subprocess
 import threading
 import time
 
-TARGET = "chamalka/gpu-watts:title"
+TARGET = "chamalka/gpu-watts:strip"
 REPEAT = 20
+FIT_EVERY = 5
+ROOMY = {"thickness": "38", "margin_edge": "0"}   # normal (bar hangs from the top edge as a tab)
+SNUG = {"thickness": "32", "margin_edge": "0"}    # full-height window: 8 px more for it
+ROOMY_RESERVED = 38                               # space the normal bar reserves
+SLIDE = False        # True: switch the bar size on focus (rebuilds the bar each time = visible jump)
+GAPS = 8                                          # niri layout gaps (config.kdl)
+# --- gap filling (fit) ---
+# Bar (2026-12-05): start = apps, STRIP, weather/date, stats |
+# end = media, tray, status, power, time. Strip (workspaces + windows + title)
+# and stats have FIXED widths, so windows opening/closing move nothing.
+# The bar tab hugs its contents: fit() changes margin_ends (both sides) so the
+# stats pill ends 8 px before the media pill. That rewrites the config and
+# reloads the bar widgets, but only happens when the weather text, tray icons,
+# network name or media change.
+def _screen_width():
+    """Logical width of the first monitor (the bar's), from niri; 3440 if unknown."""
+    try:
+        out = subprocess.run(["niri", "msg", "-j", "outputs"], capture_output=True, text=True, timeout=5)
+        outs = json.loads(out.stdout)
+        for o in outs.values():
+            if o.get("logical"):
+                return int(o["logical"]["width"])
+    except Exception:
+        pass
+    return 3440
+
+
+SCREEN_W = _screen_width()
+STRIP_W = 320                   # strip.luau default too
+STATS_W = 176                   # stats.luau default too (fits 3-digit watts)
+MEDIA_FROM_STATS = STATS_W + 32 # stats first icon -> media first ink when pills are 8 px apart
+STRIP_OFFSET = 147              # weather icon x = margin_ends + strip width + this
+INK_GAP = 29                    # text end -> next pill's first ink when pills are 8 px apart
+MARGIN_MIN, MARGIN_MAX = round(SCREEN_W * 0.087), round(SCREEN_W * 0.378)   # 300 / 1300 on 3440 px
+LOCK_STATE = os.path.expanduser("~/.local/state/desk-widgets/lock-state")
+widths = {"strip": STRIP_W, "stats": STATS_W}
+margin = 0                      # current margin_ends (read from Noctalia at start)
+media_x = 0                     # media pill's first ink, learnt while visible
+bar_state = None
 last = None
 lock = threading.Lock()
 pending = threading.Event()
@@ -42,15 +107,202 @@ def current():
     return f"layout-grid|{name}"
 
 
+def expanded():
+    win = niri("focused-window")
+    out = niri("focused-output")
+    if not win or not out:
+        return False
+    width, height = ((win.get("layout") or {}).get("tile_size") or [0, 0])[:2]
+    logical = out.get("logical") or {}
+    sw, sh = logical.get("width", 0), logical.get("height", 0)
+    fullscreen = height >= sh - 1
+    # full height with the normal bar is sh - 40 - 2*gaps (1384); with the slim bar it is taller
+    return sh > 0 and height >= sh - ROOMY_RESERVED - 2 * GAPS - 4 and not fullscreen
+
+
+def set_bar(snug):
+    global bar_state, last
+    if not SLIDE or snug == bar_state:
+        return
+    bar_state = snug
+    for key, val in (SNUG if snug else ROOMY).items():
+        subprocess.run(["noctalia", "msg", "config-set", f"bar.default.{key}", val],
+                       capture_output=True, timeout=3)
+    last = None                 # widgets were reloaded: send the title again
+    time.sleep(0.25)
+
+
+def strip_payload():
+    """State for the strip pill (see strip.luau): workspaces of the focused
+    output, windows of the focused workspace in column order, then the label."""
+    wss = niri("workspaces") or []
+    focus_ws = next((w for w in wss if w.get("is_focused")), None)
+    out = (focus_ws or {}).get("output")
+    fields = []
+    for w in sorted((w for w in wss if w.get("output") == out), key=lambda w: w.get("idx", 0)):
+        fields.append(f"W{w.get('idx')}{'*' if w.get('is_active') else ''}")
+    wins = [w for w in niri("windows") or [] if focus_ws and w.get("workspace_id") == focus_ws.get("id")]
+
+    def order(w):
+        pos = (w.get("layout") or {}).get("pos_in_scrolling_layout")
+        return (0, pos[0], pos[1], w.get("id")) if pos else (1, 0, 0, w.get("id"))
+    for w in sorted(wins, key=order):
+        app = (w.get("app_id") or "").replace("\t", " ")
+        fields.append(f"T{w.get('id')}{'*' if w.get('is_focused') else ''}:{app}")
+    fields.append("L" + current().replace("\t", " "))
+    return "\t".join(fields)
+
+
 def send(force=False):
     global last
     with lock:
-        payload = current()
+        try:
+            set_bar(expanded())
+        except Exception:
+            pass
+        payload = strip_payload()
         if payload == last and not force:
             return
         last = payload
-        subprocess.run(["noctalia", "msg", "plugin", TARGET, "all", "set", payload],
+        subprocess.run(["noctalia", "msg", "plugin", TARGET, "all", "state", payload],
                        capture_output=True, timeout=3)
+
+
+def grab():
+    """Brightness of the bar strip, rows 0..26, as lists per row."""
+    d = subprocess.run(["grim", "-t", "ppm", "-g", f"{margin},0 {SCREEN_W - 2 * margin}x27", "-"],
+                       capture_output=True, timeout=3).stdout
+    i = 0
+    for _ in range(3):
+        i = d.index(b"\n", i) + 1
+    px = d[i:]
+    w = SCREEN_W - 2 * margin
+    return [[(px[(r * w + k) * 3] + px[(r * w + k) * 3 + 1] + px[(r * w + k) * 3 + 2]) / 3
+             for k in range(w)] for r in range(27)]
+
+
+def ink():
+    """x positions (screen coords) of text / icon pixels on the bar."""
+    g = grab()
+    ref = g[0]                  # top row: plain bar background, never text
+    return [k + margin for k in range(SCREEN_W - 2 * margin)
+            if any(abs(g[y][k] - ref[k]) > 45 for y in range(12, 27))]
+
+
+def ink_clusters():
+    cl = []
+    for x in ink():
+        if cl and x - cl[-1][1] < 24:
+            cl[-1][1] = x
+        else:
+            cl.append([x, x])
+    return cl
+
+
+def measure():
+    """(stats first icon x, media first ink x or None, stats ink merged into media?)
+    or None. Weather text starts at margin + strip width + STRIP_OFFSET; the
+    next ink group starts with the stats pill's first icon (fixed offset from
+    the pill's left edge, whatever the digits); the media pill is the first
+    ink group starting after the stats text."""
+    cl = ink_clusters()
+    ws = margin + widths["strip"] + STRIP_OFFSET
+    i = next((k for k, c in enumerate(cl) if abs(c[0] - ws) <= 6), None)
+    if i is None or i + 1 >= len(cl):
+        return None
+    sa, sb = cl[i + 1]
+    merged = sb - sa > STATS_W      # stats text runs into the media pill (stats under it)
+    media = cl[i + 2][0] if i + 2 < len(cl) else None
+    return sa, media, merged
+
+
+def read_margin():
+    global margin
+    try:
+        out = subprocess.run(["noctalia", "msg", "config-get", "bar.default.margin_ends"],
+                             capture_output=True, text=True, timeout=3).stdout
+        margin = int(float(out.strip().split()[-1]))
+    except Exception:
+        margin = 730
+
+
+def set_margin(new):
+    """New tab size. config-set reloads every bar widget: send the strip its
+    width + state and stats its width again right away."""
+    global margin, last
+    margin = new
+    subprocess.run(["noctalia", "msg", "config-set", "bar.default.margin_ends", str(new)],
+                   capture_output=True, timeout=3)
+    time.sleep(0.3)
+    push_widths()
+    last = None
+    send(force=True)
+
+
+def fit():
+    """Shrink / grow the bar tab so the stats pill ends 8 px before the media
+    pill: media first ink must be MEDIA_FROM_STATS after the stats first icon.
+    If the stats pill is under the media pill (end pills draw on top) its text
+    merges with the media text: use the remembered media spot once, otherwise
+    grow the tab by 160 px and measure again."""
+    global media_x
+    if fit_blocked():
+        return
+    if not margin:
+        read_margin()
+    for _ in range(5):
+        m = measure()
+        if m is None:
+            return                  # bar not as expected (panel open, ...): leave it
+        sa, media, merged = m
+        if not merged and media is not None:
+            media_x = media
+            diff = media - sa - MEDIA_FROM_STATS
+        elif media_x:
+            diff = media_x - sa - MEDIA_FROM_STATS
+            media_x = 0
+        else:
+            diff = -160
+        if abs(diff) < 4:
+            return
+        # both tab ends move by diff/2: start pills right, end pills left
+        new = max(MARGIN_MIN, min(MARGIN_MAX, margin + int(round(diff / 2))))
+        if new == margin:
+            return
+        set_margin(new)
+        for _ in range(10):             # wait (≤ 1 s) until the bar is redrawn
+            time.sleep(0.1)
+            if measure() not in (None, m):
+                time.sleep(0.1)
+                break
+
+
+def fit_blocked():
+    try:
+        with open(LOCK_STATE) as f:
+            if f.read().strip() == "locked":
+                return True
+    except OSError:
+        pass
+    win = niri("focused-window")
+    out = niri("focused-output")
+    if win and out:                 # a fullscreen window covers the bar
+        h = ((win.get("layout") or {}).get("tile_size") or [0, 0])[1]
+        if h >= (out.get("logical") or {}).get("height", 99999) - 1:
+            return True
+    return False
+
+
+def set_width(name, w):
+    widths[name] = w
+    subprocess.run(["noctalia", "msg", "plugin", f"chamalka/gpu-watts:{name}", "all",
+                    "width", str(w)], capture_output=True, timeout=3)
+
+
+def push_widths():
+    for name, w in widths.items():
+        subprocess.run(["noctalia", "msg", "plugin", f"chamalka/gpu-watts:{name}", "all",
+                        "width", str(w)], capture_output=True, timeout=3)
 
 
 def worker():
@@ -64,10 +316,33 @@ def worker():
             send(force=not fired)
         except Exception:
             pass
+        if not fired:
+            try:
+                push_widths()   # a restarted Noctalia starts from the default width
+            except Exception:
+                pass
+
+
+def fitter():
+    """Window changes stay inside the strip, so the bar only needs a check now
+    and then (weather text, tray icons, media): every FIT_EVERY s, ~15 ms CPU."""
+    time.sleep(1)
+    while True:
+        try:
+            fit()
+        except Exception:
+            pass
+        time.sleep(FIT_EVERY)
 
 
 def main():
+    read_margin()
+    try:
+        push_widths()           # widgets and this script start from the same widths
+    except Exception:
+        pass
     threading.Thread(target=worker, daemon=True).start()
+    threading.Thread(target=fitter, daemon=True).start()
     pending.set()
     stream = subprocess.Popen(["niri", "msg", "-j", "event-stream"],
                               stdout=subprocess.PIPE, text=True)
