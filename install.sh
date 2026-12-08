@@ -125,7 +125,6 @@ for f in "$HERE"/config/noctalia-plugins/gpu-watts/*; do
     put "config/noctalia-plugins/gpu-watts/$(basename "$f")" "$HOME/.config/noctalia-plugins/gpu-watts/$(basename "$f")"
 done
 put config/qtengine/config-niri.json "$HOME/.config/qtengine/config-niri.json"
-put config/quickshell/bar-clock/shell.qml "$HOME/.config/quickshell/bar-clock/shell.qml"
 
 say "Helper scripts (~/.local/bin)"
 for f in "$HERE"/bin/*; do put "bin/$(basename "$f")" "$HOME/.local/bin/$(basename "$f")" 755; done

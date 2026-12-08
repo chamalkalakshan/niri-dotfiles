@@ -296,12 +296,11 @@ spawn-sh-at-startup "exec ~/.local/bin/niri-keep bar-title ~/.local/bin/niri-bar
 spawn-sh-at-startup "exec ~/.local/bin/niri-keep snap ~/.local/bin/niri-snap daemon"
 
 // Desktop cards + buddy (the same desk-widgets as in Hyprland).
-// lone-window, bar-title, desk-widgets and bar-clock run under ~/.local/bin/niri-keep, which starts them again if
+// lone-window, bar-title and desk-widgets run under ~/.local/bin/niri-keep, which starts them again if
 // they die (2026-12-04); qs runs without -d so the keeper can watch it.
 spawn-sh-at-startup "echo unlocked > ~/.local/state/desk-widgets/lock-state; exec ~/.local/bin/niri-keep desk-widgets qs -c desk-widgets"
 
-// Large clock that drops out of the top bar while a workspace has 0 or 1 windows.
-spawn-sh-at-startup "exec ~/.local/bin/niri-keep bar-clock qs -c bar-clock"
+// The desktop clock is part of desk-widgets (BarClock.qml), no separate program.
 
 // Qt/KDE app colours from the current Noctalia palette (also run on every colour change).
 spawn-sh-at-startup "sleep 3; ~/.local/bin/noctalia-qt-colors"

@@ -49,7 +49,7 @@ a gradient Arch logo. An install script puts it all in place and backs up whatev
 **Desktop**
 - Glass widget cards and the buddy: [desk-widgets-niri](https://github.com/chamalkalakshan/desk-widgets-niri)
   (cloned by the installer). The buddy on its own: [desk-buddy](https://github.com/chamalkalakshan/desk-buddy).
-- A calm desktop clock (`config/quickshell/bar-clock`).
+- A calm desktop clock, bottom-right (part of desk-widgets).
 - Helpers run under `niri-keep`, which starts them again if they crash; Noctalia under
   `noctalia-keeper`, which also puts the lock screen back if it dies while locked.
 
@@ -127,7 +127,6 @@ replace to `~/.local/share/niri-dotfiles/backup-<time>/`. To undo, copy those fi
 | `state/noctalia/settings.toml` | `~/.local/state/noctalia/settings.toml` |
 | `config/noctalia-plugins/` | `~/.config/noctalia-plugins/` |
 | `config/noctalia/templates/` | `~/.config/noctalia/templates/` |
-| `config/quickshell/bar-clock/` | `~/.config/quickshell/bar-clock/` |
 | `config/qtengine/config-niri.json` | `~/.config/qtengine/` |
 | `config/foot/`, `config/fish/`, `config/fastfetch/` | `~/.config/…` |
 | `config/firefox/…json` | `~/.mozilla/native-messaging-hosts/` |
